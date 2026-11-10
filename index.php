@@ -2540,7 +2540,7 @@ $isSnapshotView = $viewingSnapshot !== null;
     </div>
 </div>
 
-<script src="assets/harness-ai.js" defer data-folder="<?= e(basename(__DIR__)) ?>" data-app="Scattered Notes" data-theme="dark" data-accent="#6eb5ff"
+<script src="assets/harness-ai.js" defer data-app-id="app/adhd/scattered-notes" data-folder="<?= e(basename(__DIR__)) ?>" data-app="Scattered Notes" data-theme="dark" data-accent="#6eb5ff"
         data-mount=".app-header__actions" data-mount-where="append" data-btn-class="app-header__btn"
         data-ask="<?= e('Put your notes in `inputs/<project>/` (or pick one under Projects) and ask it to run the scattered-notes skill (`.agents/skills/scattered-notes/`). It writes each phase\'s artifacts next to your notes; reload this page to review, then tell it which phase to run next.') ?>"></script>
 <script src="<?= e(asset_url('assets/app.js')) ?>"></script>
