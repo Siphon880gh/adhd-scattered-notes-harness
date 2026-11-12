@@ -7,14 +7,22 @@ description: >-
   tags (shown on cards and in the filter bar), and a Phase 3 lock for filter and
   copy. Use when the user wants to organize braindump .md/.txt notes
   (including .url.txt link captures), paste a public Evernote or UpNote share
-  URL (download its images into attachments/ and link them), read each
+  URL (download its images into attachments/ and link them), or load an UpNote
+  HTML export folder (UpNote_YYYY-MM-DD_HH-MM-SS: one .html note per file,
+  images in Files/; convert each note to markdown and copy images into
+  attachments/), read each
   embedded image for text or for what it shows and keep a summary or the
   important details, run the scattered-notes harness, update shorthands,
   enrich YouTube/web links (or
   collect browser pastes for blocked URLs), redraw Phase 1 note regions
-  (split / merge / delete; read phase1-regions.md), or advance
+  (split / merge / delete; read artifacts/phase1-regions.md), process suggestions
+  (the user says process the suggestions in Phase 1 or Phase 2; rewrite
+  what they suggested and stay in that phase), or advance
   phase1/phase2/phase3 artifacts for index.php. If the inputs/ project is
-  not clear, ask which folder before doing the work.
+  not clear, ask which folder before doing the work. When the user uploads
+  notes or points at a new folder of files, ask whether to follow that folder
+  or append the files into an existing project before copying or starting a
+  phase. A merge appends notes and keeps the destination artifacts/.
 ---
 
 # Scattered Notes Harness
@@ -28,10 +36,13 @@ This is primarily used under Cursor or Claude Code but we open the php file as a
 ## When to use
 
 - User has scattered notes in `inputs/{folder}/` (`.md` / `.txt`)
+- User uploads notes, or points at a new folder of files, and you must ask whether that batch is its own project or should be appended into an existing one
 - User pastes a public Evernote or UpNote share URL, or asks how to get notes in
+- User gives an UpNote HTML export folder (a path like `UpNote_2026-11-10_18-17-09`, or the folder itself) and wants those notes loaded as a project
 - User asks to process, organize, clarify, or continue a scattered-notes batch
 - User says **“start phase 1”**, **“start phase 2”**, **“start phase 3”**, or **“let’s continue”** (any phase — resume or advance the batch once the project is known; if it is not, ask which `inputs/` folder first, then do what they asked)
 - User explains shorthand / symbols after reviewing Phase 1 in the app
+- User says **“process the suggestions”** (or **“apply my suggestions”**, or that they added Suggest notes) — rewrite what they suggested and stay in the current phase. In Phase 1 that updates marks, enrichments, and line wording. In Phase 2 that updates the cards they suggested. Tell them they can do this in Phase 1 and again in Phase 2
 - User redraws Phase 1 note regions in the app (split one note, or merge two) and later asks about those boundaries
 - User confirms Phase 1 is done and wants Phase 2
 - User confirms Phase 2 is done and wants Phase 3 (lock review; refresh tags if any are still missing)
@@ -39,7 +50,36 @@ This is primarily used under Cursor or Claude Code but we open the php file as a
 
 ## How the user gives you notes
 
-Say **both** ways whenever you tell someone how to start, including **None / use my notes**. A public URL is a note source, the same as a file.
+Say **each** way whenever you tell someone how to start, including **None / use my notes**. A public URL is a note source, the same as a file. An UpNote HTML export folder is a note source too.
+
+### New files or a new folder
+
+Use this when they upload notes, drop a folder of files, or give a path to a folder of notes. A single public URL is not this case. A URL follows section 2.
+
+A folder that is already `inputs/{name}/` keeps that name. Follow that folder when they want it as its own project. Do not rename it to `scattered-{MM-DD-YY}`.
+
+Files that are not already a folder under `inputs/` need a project name before you copy them. Suggest `inputs/scattered-{MM-DD-YY}/` from today’s date (`scattered-11-11-26` for 11 November 2026). If they give a name, use that name instead.
+
+Before you copy files, import an export, or start a phase, ask once whether this batch should stay its own project or be appended into an existing one. List every directory under `inputs/`, with the phase saved in `projects` (or “no phase yet”). Wait. Do not copy, do not write `app.config.json`, and do not start a phase in that same turn.
+
+Skip the question when this message already answers it: they said to follow `inputs/{name}/`, they named the new project, or they said to append into a named project. If no other project exists, do not ask about a merge. Use the folder they pointed at, or create the suggested name, and tell them the name.
+
+When they choose a new project:
+
+1. The folder is the `inputs/{name}/` they pointed at, the name they gave, or `inputs/scattered-{MM-DD-YY}/`. A folder they already created under `inputs/` is the project. Its notes stay where they are.
+2. If the name they chose is some other existing project that already has notes, stop and ask again. Do not overwrite that project.
+3. If the notes are still outside `inputs/`, copy them in. Images stay with the notes, or go in `attachments/` when that is where they already lived.
+4. Select it in `app.config.json` (preserve `projects`). A folder with no saved phase starts at phase 1. Do not write `artifacts/phase1.json` until they say **start phase 1**.
+
+When they append into an existing project:
+
+1. Copy each new `.md` / `.txt` into that folder. Notes already there stay.
+2. Always append. A new file whose name matches an existing note is added after a blank line at the end of that note. Do not overwrite the file.
+3. Copy images with the notes. If an image name is already taken, keep the existing file and save the new image under a name that is still free. Point the appended note at that new name.
+4. Do not copy an incoming `artifacts/` folder onto the destination. Do not edit, replace, or delete the destination `artifacts/` as part of the copy. Leave `artifacts/phase1.json`, `artifacts/phase1-suggestions.md`, `artifacts/phase1-regions.md`, `artifacts/phase1-links.md`, `artifacts/phase2.json`, `artifacts/phase2-suggestions.md`, and `artifacts/undo-journal.json` as they are. Suggest notes, region edits, link merges, rewrites, checks, tags, and moves stay.
+5. Set `inputFolder` to the destination. Keep `projects`. Keep that folder’s saved phase. Do not set the phase back to 1 because new files arrived.
+6. Leave the source folder where it is unless they ask you to remove it.
+7. Tell them which notes you added. Do not start a phase unless they already asked. When they later say **start phase 1** or **let’s continue**, add the new notes to the existing artifacts. Keep every line, mark, `rewrite`, suggestion, region, link, and card that is already there. Add the new files. Do not rebuild an existing file’s artifact entry from scratch.
 
 ### 1. A folder under `inputs/`
 
@@ -61,7 +101,7 @@ Obsidian:
 
 The path is relative to that inputs folder. `attachments/nginx-error.png` is the same idea when the file already lives in `inputs/{name}/attachments/`.
 
-When you explain this folder method, add two sentences: if they want the pictures handled for them, share a public Evernote or UpNote URL instead — this skill downloads those images. Either way, each linked picture is read for text or for what it shows, and that reading stays with the photo.
+When you explain this folder method, add the other two ways. A public Evernote or UpNote URL downloads the images for them. An UpNote HTML export folder (below) is the same idea for many notes at once: this skill converts each note and copies the images. Either way, each linked picture is read for text or for what it shows, and that reading stays with the photo.
 
 Do not flag `![...](...)` or `![[...]]` as uncertain shorthand. Read each embedded image as in **Reading images**. In Phase 2, keep that image line in the card body so the photo stays on the card, and keep the reading with it.
 
@@ -88,21 +128,55 @@ Obsidian `![[attachments/01-short-words.jpg]]` is also valid. Prefer the markdow
 5. If a download fails, write `[image could not be downloaded]` in that spot and say so. Do not invent a picture.
 6. Then continue with the phase they asked for, or Phase 1 if they only handed you the URL. `attachments/` is not a note. Read each linked image as in **Reading images**. The image file is not its own note.
 
-The app shows each linked photo at a size that fits the page and keeps its shape. Clicking it opens a larger view they can enlarge further.
+The app shows each linked photo at a size that fits the page and keeps its shape. Clicking it opens a larger view they can enlarge further. Clicking the dark background closes that view, the same way every other modal closes.
+
+### 3. An UpNote HTML export folder
+
+UpNote can export notes as a folder. The folder name looks like `UpNote_2026-11-10_18-17-09`. Inside it: one `.html` file per note, a `Files/` folder of images, and `styles.css`. That is the export. It is not the public share page, and an `upnote://` link is not this folder.
+
+They export from UpNote, then give you the folder path in chat (or a `.zip` of that folder — unzip it first and use the folder inside). If the message is that path, import it. Do not answer with only the start menu.
+
+1. Destination: **New files or a new folder**. The export path is the source. It is the project only when it is already `inputs/{name}/` and they said to follow that folder. A new project they did not name is `inputs/scattered-{MM-DD-YY}/` from the date in the export folder name (`UpNote_2026-11-10_18-17-09` → `scattered-11-10-26`). Do not copy until they have said to follow that folder, named the new project, or named the project to append into.
+2. Read every `.html` file in the export root. Skip `styles.css`. `Files/` is not a note. Do not copy the HTML files or `styles.css` into the project.
+3. Each HTML file is one note. Write one `.md` file for it. Do not merge the export into a single file. The export has no notebook-order file. Process the HTML files in filename order so image numbers stay stable if you run the import again.
+4. The note title is the first `<h2>` inside `.shine-editor`. The export filename is often cut short with `…`. The `<h2>` has the full title. Put that `<h2>` in the markdown as `# title`, unchanged, including a title that is only `.`, `..`, or `…`. Name the `.md` file from the export filename (`New Note.html` → `New Note.md`, `… 2.html` → `… 2.md`). Those names are already unique. `..` cannot be a filename, which is why UpNote saved some titles as `New Note`, `New Note 2`, and so on. Keep the export filename so those notes stay distinct. A note with no `<h2>` (the title is only the filename, and the body repeats it) does not get an invented heading.
+5. Keep their wording. Convert the HTML. Do not summarize, and do not add a source banner line.
+   - Each `<div>` is a line or a short paragraph. `<div><br></div>` is one blank line. A `<br>` inside a div is a line break. A trailing `<br>` at the end of a div is the end of that line, not an extra blank line. Do not invent blank lines. Two blank lines stay two blank lines.
+   - `<hr>` becomes a line that is only `---`.
+   - The first `<h2>` is `# title`. A later `<h2>` is `##`. `<h1>` is `#`. `<h3>` is `###`.
+   - Lists stay lists. UpNote sometimes nests a `<ul>` as a sibling inside a `<ul>` instead of inside the `<li>`. Indent that nested list under the item it follows. `<li data-checked="false">` is `- [ ]`. `data-checked="true"` is `- [x]`.
+   - `<b>` is `**bold**`. `<strike>` is `~~struck~~`, including when the tag splits a word (`Sarwa</strike>ri` stays `~~Sarwa~~ri`).
+   - A link whose text is the URL stays the bare URL. Any other link is `[text](url)`.
+   - A table becomes a markdown table. `<pre>` becomes a fenced code block. Inline `<code>` becomes backticks.
+   - A collapsible block (`.shine-collapsible-section`) stays in the note. Keep its inner content. If its title is only a placeholder (`.`, `..`, `…`, or the empty UpNote toggle title), do not add that placeholder as a heading.
+6. Images are `<img src="Files/...">`. URL-decode the path. The filename may contain a narrow no-break space before `AM` or `PM`. Copy each file into `inputs/{folder}/attachments/`, in the order you meet them, named `01-short-words.ext` (original extension, at least two digits, a safe slug of the original filename). Where the image was, write:
+
+```markdown
+![original file name](attachments/01-short-words.png)
+```
+
+Reuse the same attachment if a file is referenced twice. Do not leave `Files/` or a remote URL in the note. If a file is missing, write `[image was not in the export]` in that spot and say so.
+7. Select the project in `app.config.json` (preserve `projects`). Then continue with the phase they asked for. If they only asked to load the export, leave the notes as the inputs. Do not write `artifacts/phase1.json` until they say **start phase 1**. Tell them how many notes and how many images landed.
+
+`attachments/` is not a note. Read each linked image as in **Reading images** when a phase asks you to. The image file is not its own note.
 
 ## File contracts
 
 Per batch folder `inputs/{folder}/`:
 
+Phase files live in `artifacts/`, next to `attachments/`. Read and write them only there. Do not put `phase1.json`, `phase1-suggestions.md`, `phase1-regions.md`, `phase1-links.md`, `phase2.json`, `phase2-suggestions.md`, or `undo-journal.json` beside the notes. A note in the batch folder may use one of those names. That file is a note. `artifacts/` is not a note.
+
 | File | Role |
 |------|------|
-| `*.md`, `*.txt` | Raw scattered notes (includes `*.url.txt` — URL capture files). Image lines use markdown `![caption](file.png)` or Obsidian `![[file.png]]`, with the file in this same folder |
-| `attachments/` | Images downloaded from a public Evernote or UpNote note, or placed by the user. Not a note. Linked from a note with the syntax above |
-| `phase1.json` | Uncertain marks + YouTube + link enrichments (incl. blocked URLs awaiting user paste) + a reading for each embedded image |
-| `phase1-suggestions.md` | User feedback for Phase 1 — shared shorthand notes, per-enrichment notes, whole-idea notes (colored edge), and per-line notes; **read before rewriting Phase 1 / advancing** |
-| `phase1-regions.md` | User corrections to note boundaries (split / merge) and deleted ideas. **Read before Phase 2 grouping.** Do not treat it as a note. Do not organize a deleted line. |
-| `phase2.json` | Organized notes + per-line blame map + item tags + `filterLayout` |
-| `phase2-suggestions.md` | User feedback for Phase 2 — per-item and/or whole-section panels (Scattered / Reference / Articles); **read before writing/revising Phase 2** |
+| `*.md`, `*.txt` | Raw scattered notes (includes `*.url.txt` — URL capture files). Image lines use markdown `![caption](file.png)` or Obsidian `![[file.png]]`, with the file in this same folder. A note may be named `phase1-links.md` or any other phase filename; it is still a note |
+| `attachments/` | Images downloaded from a public Evernote or UpNote note, copied from an UpNote HTML export’s `Files/` folder, or placed by the user. Not a note. Linked from a note with the syntax above |
+| `artifacts/phase1.json` | Uncertain marks + YouTube + link enrichments (incl. blocked URLs awaiting user paste) + a reading for each embedded image + optional `rewrite` on a line after **process the suggestions** |
+| `artifacts/phase1-suggestions.md` | User feedback for Phase 1 — shared shorthand notes, per-enrichment notes, whole-idea notes (colored edge), and per-line notes; **read before rewriting Phase 1 / advancing** |
+| `artifacts/phase1-regions.md` | User corrections to note boundaries (split / merge) and deleted ideas. **Read before Phase 2 grouping.** Do not treat it as a note. Do not organize a deleted line. |
+| `artifacts/phase1-links.md` | Related notes the skill connected, plus merges the user confirmed from the Phase 1 preview. **Read before rewriting connections and before Phase 2 grouping.** Do not treat it as a note. |
+| `artifacts/phase2.json` | Organized notes + per-line blame map + item tags + `filterLayout` |
+| `artifacts/phase2-suggestions.md` | User feedback for Phase 2 — per-item and/or whole-section panels (Scattered / Reference / Articles); **read when they say process the suggestions, and before writing/revising Phase 2** |
+| `artifacts/undo-journal.json` | The app's Undo More history. Not a note. Do not delete it. |
 
 Project root:
 
@@ -114,14 +188,14 @@ When you write `app.config.json`:
 
 - Set `inputFolder` and `phase` for the project you are opening or advancing.
 - Keep the existing `projects` object. Set `projects["{inputFolder}"].phase` to that same phase. Do not drop other folders’ phases.
-- The app’s **Projects** menu does this too. On the next start, read the file again — the user may have switched projects in the browser. Snapshots are not a project switch; they are saved Phase 3 views and do not change `inputFolder`.
+- The app’s **Projects** menu does this too. On the next start, read the file again — the user may have switched projects in the browser. Snapshots are not a project switch; they are saved Phase 3 views for the project that is selected, and do not change `inputFolder`. The Snapshots menu lists only that project's snapshots.
 | `shorthands.md` | App-wide glossary — **always read before marking uncertainty**; shared by every batch |
 
-Skip when reading notes: `phase1.json`, `phase1-suggestions.md`, `phase1-regions.md`, `phase2.json`, `phase2-suggestions.md`, any leftover `shorthands.md` inside a batch folder, `attachments/`, and any non-`.md`/`.txt` files. Image files are not notes. An image embed line inside a note is a note line — keep it, do not mark the embed syntax as uncertain, and read the picture as in **Reading images**.
+Skip when reading notes: the whole `artifacts/` folder, `attachments/`, any leftover `shorthands.md` inside a batch folder, and any non-`.md`/`.txt` file. Do not delete `artifacts/undo-journal.json`. A `.md` or `.txt` file beside the notes is a note even when its name matches a phase file. Image files are not notes. An image embed line inside a note is a note line — keep it, do not mark the embed syntax as uncertain, and read the picture as in **Reading images**.
 
-A scattered note may be a line, a group of lines, or a whole file. A divider line is only a candidate boundary. You decide whether it starts a new idea or is a section of the same idea or article. `phase1-regions.md` records that decision. The batch is one broad category (coding, linux, etc.).
+A scattered note may be a line, a group of lines, or a whole file. A divider line is only a candidate boundary. You decide whether it starts a new idea or is a section of the same idea or article. `artifacts/phase1-regions.md` records that decision. The batch is one broad category (coding, linux, etc.).
 
-### `phase1.json`
+### `artifacts/phase1.json`
 
 ```json
 {
@@ -180,6 +254,7 @@ A scattered note may be a line, a group of lines, or a whole file. A divider lin
 ```
 
 - Include **every** line of every note file (`n` is 1-based; `text` is the original line). `*.url.txt` files are note files too — include them.
+- Optional `rewrite` (string) on a line. Set it only from **Process the suggestions**, when that line’s wording should change. `text` stays the original line from the note file. The app shows `rewrite` on a green line labeled **new**, above the original. Omit `rewrite` when there is nothing new to say. Preserve an existing `rewrite` when you rewrite `artifacts/phase1.json` for another reason, unless a new suggestion replaces it or the user says it is wrong. Do not copy `rewrite` back into the `.md` / `.txt` file.
 - Mark unsure tokens especially symbols / shorthand that do not make sense after reading `shorthands.md`.
 - For every YouTube / `youtu.be` URL: **fetch real metadata** (do not invent titles from the URL alone). Prefer YouTube oEmbed `https://www.youtube.com/oembed?url={URL}&format=json`, or fetch the watch page. Then set `youtube` with:
   - `title` — exact video title from the fetch
@@ -191,15 +266,15 @@ A scattered note may be a line, a group of lines, or a whole file. A divider lin
   - `url` — canonical URL string
   - `intent` — what to look up, taken from surrounding text in the same note (lines before/after the URL within the note you judged, or other lines in a `.url.txt` file). Empty string if the note is URL-only.
   - When the page **opens**: set `title` / `about` from the real page. If `intent` is set, focus `about` on that request (e.g. extract the complexity comparison they asked for); otherwise summarize the page in 1–3 sentences. Set `added: true`, `blocked: false`, leave `userPaste` / `userNote` empty (or preserve any prior user paste).
-  - When the page **fails to open** (timeout, connection refused, HTTP error, bot wall, empty body — **any** fetch failure): set `blocked: true`, `added: false`, empty `title`/`about` (unless already filled from a prior user paste). Do **not** invent page content. The app shows a **blocked-URL panel** so the user can open the URL in their browser, describe what they need, and paste relevant text. Re-read `phase1.json` after they paste — the app writes `userPaste` / `userNote` via `index.php?action=save-url-paste`.
+  - When the page **fails to open** (timeout, connection refused, HTTP error, bot wall, empty body — **any** fetch failure): set `blocked: true`, `added: false`, empty `title`/`about` (unless already filled from a prior user paste). Do **not** invent page content. The app shows a **blocked-URL panel** so the user can open the URL in their browser, describe what they need, and paste relevant text. Re-read `artifacts/phase1.json` after they paste — the app writes `userPaste` / `userNote` via `index.php?action=save-url-paste`.
   - After the user pastes: derive `title` / `about` from `userPaste` (+ `userNote` / `intent`), set `added: true`, keep `blocked: true` only if you still lack enough text (otherwise `blocked: false`). Never wipe `userPaste` / `userNote`.
   - **Forbidden** link stubs: invented titles, “could not fetch”, or fake summaries when `blocked` is true and `userPaste` is empty.
 
 ### Reading images
 
-When a note embeds a picture, read that picture while you take the notes in. Do this in Phase 1, before you write `phase1.json`, including right after an Evernote or UpNote import. If Phase 2 starts and an embed still has no reading, read it then.
+When a note embeds a picture, read that picture while you take the notes in. Do this in Phase 1, before you write `artifacts/phase1.json`, including right after an Evernote or UpNote import. If Phase 2 starts and an embed still has no reading, read it then.
 
-An image file is not a note. A picture in the folder that no note embeds is not a note. Do not invent a note for it. Skip an embed on a line listed under `### Deletes` in `phase1-regions.md`. Skip an embed inside a fenced code block — that is an example of syntax, not a picture in the note.
+An image file is not a note. A picture in the folder that no note embeds is not a note. Do not invent a note for it. Skip an embed on a line listed under `### Deletes` in `artifacts/phase1-regions.md`. Skip an embed inside a fenced code block — that is an example of syntax, not a picture in the note.
 
 An embed is markdown `![caption](path)`, Obsidian `![[path]]` (a `|width` or `|caption` after the path is still that file), or an HTML `<img src="path">`. The path is relative to `inputs/{folder}/`, including `attachments/` and `media/`. Use the path only: ignore a title in quotes after it, and ignore `<...>` around it. The same file linked more than once shares one reading — write that full reading on each line. A caption or a filename is a hint. Open the file anyway.
 
@@ -254,7 +329,7 @@ A line with several embeds uses `images`, an array of that same object in readin
 
 **Forbidden:** a reading you did not get from looking, a placeholder such as “image” or “screenshot” when the picture had specifics, or `read: true` with empty `about` and empty `details` after you found something worth saying.
 
-When you rewrite `phase1.json`, keep an existing `image` / `images` value. Re-open the file only when the reading is missing, the user says it is wrong, or a suggestion changes it. A `## Enrichment:` note on that line, a `## Line:` note, a `## Idea:` note that talks about the picture, or a chat correction revises `about` and `details`. When a Phase 2 suggestion rewrites the card text that came from the picture, update the stored reading too, so the next pass does not restore the old one.
+When you rewrite `artifacts/phase1.json`, keep an existing `image` / `images` value and any `rewrite`. Re-open the file only when the reading is missing, the user says it is wrong, or a suggestion changes it. A `## Enrichment:` note on that line, a `## Line:` note, a `## Idea:` note that talks about the picture, or a chat correction revises `about` and `details`. When a Phase 2 suggestion rewrites the card text that came from the picture, update the stored reading too, so the next pass does not restore the old one.
 
 The app shows the photo on the note line. When `read` is true and `about` or `details` is set, it shows a green added line above that photo: `about`, then each detail. Suggest on that green line is the enrichment note. When `read` is false, the app shows `Could not read {src} — {reason}` and does not show a green line.
 
@@ -268,9 +343,9 @@ In Phase 2, keep the embed in the card so the photo still shows, and put the rea
 
 After Phase 1, say how many pictures you read. Name every file you could not read, with the reason. When there are five or fewer, include each `about` in that message. When there are more, say the readings are on the green lines and will be on the cards, and do not paste every bullet into chat.
 
-### `phase1-suggestions.md`
+### `artifacts/phase1-suggestions.md`
 
-User-written feedback saved by the app **during Phase 1** (batch folder). May be missing — treat as empty. **Always read this file (if present) before rewriting `phase1.json`, before updating `shorthands.md` from app notes, and before advancing to Phase 2.**
+User-written feedback saved by the app **during Phase 1** in `inputs/{folder}/artifacts/`. May be missing — treat as empty. **Always read this file (if present) before rewriting `artifacts/phase1.json`, before updating `shorthands.md` from app notes, and before advancing to Phase 2.**
 
 Format (app-owned; preserve structure when the user edits via the app):
 
@@ -296,11 +371,50 @@ This line is the task. Keep the exact command.
 
 - `## Shorthand: {token}` — one note for that shorthand **type**. The app shows the **same** comment on every uncertain flag with that token (case-insensitive). Applying it once is enough for all occurrences — update root `shorthands.md`, then clear those uncertain marks on rewrite.
 - `## Enrichment: {file}:{line}` — feedback on a green added line: YouTube, a fetched link, or an image reading (`file` is the note filename, `line` is 1-based). Revise that line’s `youtube`, `link`, or `image` / `images` fields accordingly.
-- `## Idea: {file}:{start}-{end}` — feedback on that **whole idea** (the colored region covering those 1-based source lines, inclusive). The user writes it by clicking the colored edge. Apply it when you group notes for Phase 2: wording, whether it stays one idea, and whether it is a task, reference, or article. Do not ignore it because the region was also split or merged; the line range is the idea they meant.
-- `## Line: {file}:{line}` — feedback on **that source line’s text** only. The user writes it by clicking the line. Apply it to how that line is worded and classified when you organize Phase 2. It is not a comment on the rest of the idea.
-- Omit empty sections. The app POSTs to `index.php?action=save-phase1-suggestions`. Do not wipe this file when rewriting `phase1.json` unless the user asked to clear suggestions.
+- `## Idea: {file}:{start}-{end}` — feedback on that **whole idea** (the colored region covering those 1-based source lines, inclusive). The user writes it by clicking the colored edge. When they say **process the suggestions**, a wording change becomes `rewrite` on the lines in that range (**Process the suggestions**). A grouping or classification note (one article, keep the steps, task vs reference) stays for Phase 2. Do not ignore it because the region was also split or merged; the line range is the idea they meant.
+- `## Line: {file}:{line}` — feedback on **that source line’s text** only. The user writes it by clicking the line. When they say **process the suggestions**, a wording change becomes that line’s `rewrite`. A note that only classifies the line (this is a task, keep the exact command) stays for Phase 2. It is not a comment on the rest of the idea.
+- Omit empty sections. The app POSTs to `index.php?action=save-phase1-suggestions`. Do not wipe this file when rewriting `artifacts/phase1.json` unless the user asked to clear suggestions.
 
-### `phase1-regions.md`
+### Process the suggestions
+
+During Phase 1 the user can prompt you to process the suggestions they wrote in the app. They do not have to wait for Phase 2. Whenever you finish a Phase 1 write, or they are reviewing Phase 1, tell them this in the same message: write Suggest notes in the app, then say **process the suggestions**. You rewrite what they suggested. They refresh the app to see it.
+
+Treat these as that prompt: **process the suggestions**, **apply my suggestions**, **I added Suggest notes**. **let’s continue** does this too when the suggestions file for the current phase has notes. If that file is missing or empty, say there is nothing to process and stay on the review.
+
+When they prompt and the live phase is 1:
+
+1. Stay on phase 1. Do not start Phase 2.
+2. Read `artifacts/phase1-suggestions.md`.
+3. Rewrite only the things they suggested. Leave every other line unchanged.
+4. `## Shorthand:` — update root `shorthands.md`, then clear those uncertain marks.
+5. `## Enrichment:` — rewrite that line’s `youtube`, `link`, or `image` / `images` to match the note.
+6. `## Line:` — when the note asks to change what that line says (grammar, unclear wording, a clearer sentence), set `rewrite` on that line to the new wording. `text` stays the original. Do not edit the `.md` / `.txt` file. When the note only classifies the line (this is a task, keep the exact command) and does not ask for new wording, do not set `rewrite`. That note stays for Phase 2.
+7. `## Idea:` — when the note asks to rewrite that idea’s wording, set `rewrite` on each content line in the range that the note is changing. One replacement sentence for the whole idea goes on the first content line only. Skip dividers and deleted lines. When the note is about grouping or classification (one article, keep the steps, don’t make each line a task), do not invent new sentences. That note stays for Phase 2. If it asks for both, do both.
+8. A picture note (`## Line:`, `## Idea:`, or `## Enrichment:`) updates `about` and `details` as in **Reading images**.
+9. Keep an existing `rewrite` unless this suggestion changes it or the user says that rewrite is wrong. Omit `rewrite` when there is nothing new to say.
+10. Do not wipe `artifacts/phase1-suggestions.md`.
+11. Tell them to refresh `index.php`. Wording rewrites show as a green **new** line above the original. Shorthand and enrichment changes show on those lines. Name which suggestions became rewrites, and which are kept for how Phase 2 groups the notes.
+
+The Phase 1 banner and the line under the file name say the same thing, so the user sees it before they return to chat.
+
+During Phase 2 the same prompt works. Whenever you finish a Phase 2 write, or they are reviewing Phase 2, tell them this in the same message: write a Suggest note on a card or a section header, then say **process the suggestions**. You rewrite what they suggested and stay in Phase 2. They refresh the app to see it. They can do this during Phase 2. They do not have to wait for Phase 3.
+
+**let’s continue** during Phase 2 does this too when `artifacts/phase2-suggestions.md` has notes. If that file is missing or empty, say there is nothing to process and stay on the review.
+
+When they prompt and the live phase is 2:
+
+1. Stay on phase 2. Do not start Phase 3.
+2. Re-read `artifacts/phase2.json` so browser moves, tags, checks, and deletes are included. Do not recreate a deleted item.
+3. Read `artifacts/phase2-suggestions.md`.
+4. Rewrite only the things they suggested. Leave every other card unchanged.
+5. `## Item:` — rewrite that item’s `title` and/or `body` to match the note. Move it, merge it, or retag it when the note asks. Leave a field unchanged when the note does not ask to change it. If the rewrite changes what a picture says, update the stored `image` / `images` reading.
+6. `## Panel:` — apply that note across the section (heading style, ordering, tagging, what belongs there). Do not invent requests they did not write.
+7. Do not wipe `artifacts/phase2-suggestions.md`.
+8. Tell them to refresh `index.php`. Name which cards or sections you rewrote.
+
+The Phase 2 banner says the same thing. Use the Phase 1 steps when the live phase is 1, and these steps when it is 2. In Phase 3, Suggest is off. If they say **process the suggestions** there, tell them to say **Revert to Phase 2**, refresh, then process. Do not start Phase 3 because they asked to process suggestions.
+
+### `artifacts/phase1-regions.md`
 
 User corrections when an automatic note boundary is wrong. May be missing — treat as no corrections. **Read it whenever you group notes or answer a question about which lines are one idea**, including before Phase 2. The app writes it via `index.php?action=save-phase1-regions`. Do not wipe it. Do not re-split a file in a way that ignores these lines.
 
@@ -325,10 +439,10 @@ User corrections when an automatic note boundary is wrong. May be missing — tr
 
 - `### Splits` — source line numbers that **start a new note** even though no divider or blank line does.
 - `### Joins` — source line numbers that **stay with the previous note** even though a divider or blank line would split them. This is how you record a divider that is only a section of the same idea or article.
-- `### Deletes` — source line numbers the user removed with **Delete**. Leave them out of every phase. Do not turn them into tasks, reference, or articles. In `blame`, use fate `dropped_user` and comment `Deleted in the app.` The original note file still contains the lines; do not erase them from the `.md` / `.txt` file. **Restore** in Phase 1 removes those numbers. A card the user deleted in Phase 2 or 3 is already gone from `phase2.json`; restoring the lines does not put that card back unless they ask you to organize it again.
+- `### Deletes` — source line numbers the user removed with **Delete**. Leave them out of every phase. Do not turn them into tasks, reference, or articles. In `blame`, use fate `dropped_user` and comment `Deleted in the app.` The original note file still contains the lines; do not erase them from the `.md` / `.txt` file. **Restore** in Phase 1 removes those numbers. A card the user deleted in Phase 2 or 3 is already gone from `artifacts/phase2.json`; restoring the lines does not put that card back unless they ask you to organize it again.
 - Everywhere else, the app's candidate breaks apply, and you still judge every divider as below.
 - Line numbers are 1-based and match the note file.
-- The stored file is only the difference from automatic boundaries, plus any deletes. Restoring a boundary in the app removes that line. Restoring a deleted idea removes its lines from `### Deletes`. If a file has no remaining splits, joins, or deletes, the app deletes `phase1-regions.md`.
+- The stored file is only the difference from automatic boundaries, plus any deletes. Restoring a boundary in the app removes that line. Restoring a deleted idea removes its lines from `### Deletes`. If a file has no remaining splits, joins, or deletes, the app deletes `artifacts/phase1-regions.md`.
 
 #### How a divider becomes a note
 
@@ -352,12 +466,16 @@ When a file has no divider at all, single blank lines are the candidates. Judge 
 
 Leading and trailing blank lines inside a group are not part of the note. Internal blank lines stay. Empty groups between separators are not notes.
 
-After you judge, write the joins and splits into `phase1-regions.md` so the app matches you. Honor splits and joins the user already saved; do not undo those to re-litigate a boundary they fixed. Then judge any divider they have not already joined or split.
+After you judge, write the joins and splits into `artifacts/phase1-regions.md` so the app matches you. Honor splits and joins the user already saved; do not undo those to re-litigate a boundary they fixed. Then judge any divider they have not already joined or split.
 
 - Each note is one colored region in Phase 1. The map on the right is the whole file.
 - Hues, in order: 199, 152, 42, 270, 330, 12, 88, 230. If the next hue would match the previous note, skip to the one after it. The user does not pick colors. After every split or merge the app reassigns hues so two notes in a row never share a color.
 
 #### What the user can do in Phase 1
+
+The description at the top of Phase 1 explains **AI Suggest**: click a line, a note block, or any **Suggest** button to rewrite notes with poor grammar, unclear wording, or content that needs clarification. The colored edge of a note block is that whole idea. A clicked line is that line’s text. A Suggest button is for a shorthand flag or a green added line (YouTube, link, or image reading). The banner tells them to return to chat and say **process the suggestions**. That rewrites what they suggested and stays in Phase 1. Do not leave that prompt out of your Phase 1 message.
+
+A note the skill connected to the one on screen appears in a preview at the bottom right. It is a carousel: switch left and right between related notes. Open the preview for the full note, and close it to come back. From the preview or the full note, the user can merge the selected note into its parent, or merge the parent into the selected note. Merging asks whether those lines go at the top or the bottom. That choice is saved in `artifacts/phase1-links.md`. The source files stay unchanged.
 
 On each note header:
 
@@ -365,10 +483,48 @@ On each note header:
 - **Merge up** — this note becomes part of the note above. The first note has no Merge up.
 - **Merge down** — the next note becomes part of this one. The last note has no Merge down.
 - **Delete** — this idea leaves every phase. The original note file stays. Undo on this page brings it back. After a reload, **Restore** under Deleted puts it back in Phase 1. Delete works in Phase 2 and Phase 3 too, on each card and in Notebook, including while previewing another phase. Deleting a snapshot card removes it from that snapshot only.
+- **Each note as its own file** — when one file holds several regions, this puts every region in the sidebar as its own `.md` or `.txt` file. **Own file** does that for one region. Double-click a sidebar name to rename that file, or right-click it and choose Rename. Right-click also merges it into another file, chooses Rearrange and then drags files into order, or deletes it. The search box above the file list finds words in file names and in note text. Matching files stay in the list, and matching lines in the open file are highlighted. Enter jumps to the next matching line. Deleting removes that note file. Do not recreate a deleted file unless they ask. Dragging a file onto another file still merges them. **Rearrange** on a note moves it up or down, or drag that button onto the map. Dragging a note’s header or its map band still reorders it too. Drop a region on a sidebar file to move it there. These edits rewrite the note files and renumber lines in `artifacts/phase1.json`, suggestions, regions, and links. A divider that only separated regions is not copied. Read the files as they are afterward. Do not merge them back unless the user asks.
 
 The app renumbers notes and rebuilds the map after a boundary change or a delete, then saves. Tell the user they can fix a wrong boundary, or delete an idea they do not want, before they say Phase 1 looks good.
 
-### `phase2.json`
+### `artifacts/phase1-links.md`
+
+Connections between notes, written when you process the input, plus merges the user confirms in the app. May be missing — treat as no connections and no merges. Do not treat this file as a note. Do not wipe `## Merged` sections when you rewrite connections.
+
+A connection says a related note may belong with a parent note. The app shows each related note in the bottom-right carousel while that parent, or that related note, is on screen. Ranges are the thought’s first and last source lines (`file:start-end`), after splits, joins, and deletes. A deleted line is not a connection.
+
+Write a connection only when the notes are the same idea, a continuation, or a note that is hard to use without the other. Do not connect notes that only share a broad topic. One parent, the fuller note. A note is a related note of at most one parent. Do not connect a note to itself. `why` is one plain-language line.
+
+```markdown
+# Phase 1 links
+
+## Connection
+
+parent: braindump.md:12-20
+
+why: ssh key permissions
+
+### Related
+
+file: half-thoughts.md:9-9
+
+why: the same 700/600 permission list
+
+## Merged
+
+survivor: braindump.md:12-20
+
+part: half-thoughts.md:9-9
+
+place: bottom
+```
+
+- `## Connection` — `parent` is the note the others may belong with. Each `### Related` is one carousel slide.
+- `## Merged` — the user already combined these. `survivor` keeps the idea. `part` is the note that was merged in. `place` is `top` or `bottom`.
+- Preserve every `## Merged` block. Do not offer that pair as a connection again, in either direction.
+- If the user merges a parent into a related note, that related note becomes the survivor and the old parent is the part. Other related notes of the old parent now belong to the survivor. The app writes that. On a later pass, follow the file rather than rebuilding the old parent.
+
+### `artifacts/phase2.json`
 
 ```json
 {
@@ -421,22 +577,23 @@ The original lines, commands, links, and images.
 - The original lines stay after the blank line: commands, paths, images (`![…](…)` / `![[…]]`), URLs, and the wording they wrote. The explanation is added in front. It does not replace the detail.
 - An image embed stays in that original detail. Its **Reading images** result is part of the note a person copies: the opening sentence when the picture is the idea, and the important details under the embed. Do not replace the picture with the reading.
 - A one-line jot still gets a heading and one sentence, then that original line.
+- A line with `rewrite` in `artifacts/phase1.json` is wording the user already asked for. Use that wording. When one rewrite says the idea, it is the opening sentence, then the original line. When several lines have rewrites, let them inform the opening sentence, and keep each original line in the detail. Do not write a second paraphrase on top of a rewrite that already says the idea. Do not drop a `rewrite` and go back to only the raw jot.
 
 YouTube and fetched links still follow the rules below. The card heading is `youtube.title` or `link.title`. The opening sentence is `youtube.about` or `link.about` when that text already explains the page or video. Then the URL and the rest. Do not invent a second title or a second summary on top of a real `about`.
 
 On a later rewrite, keep a heading or an opening sentence the person already fixed in the app or in Suggest. Fill a heading or an explanation only where it is still missing.
 
-Phase 2 items that come from a YouTube line **must reuse** `youtube.title` and `youtube.about` from `phase1.json` (e.g. reference title = that title; body includes the URL plus `about`). Do **not** invent a new title or write a metadata placeholder in Phase 2.
+Phase 2 items that come from a YouTube line **must reuse** `youtube.title` and `youtube.about` from `artifacts/phase1.json` (e.g. reference title = that title; body includes the URL plus `about`). Do **not** invent a new title or write a metadata placeholder in Phase 2.
 
-Phase 2 items that come from a non-YouTube link / `*.url.txt` line **must reuse** `link.title` and `link.about` from `phase1.json` when `link.added` is true (body includes the URL plus `about`; honor `intent` in the wording). If `link.blocked` is still true and `userPaste` is empty, keep the item honest (e.g. reference titled from the URL host + “blocked — paste pending”) — do **not** invent page content. If `userPaste` is present but Phase 1 was not re-run, you may derive title/about from the paste during Phase 2.
+Phase 2 items that come from a non-YouTube link / `*.url.txt` line **must reuse** `link.title` and `link.about` from `artifacts/phase1.json` when `link.added` is true (body includes the URL plus `about`; honor `intent` in the wording). If `link.blocked` is still true and `userPaste` is empty, keep the item honest (e.g. reference titled from the URL host + “blocked — paste pending”) — do **not** invent page content. If `userPaste` is present but Phase 1 was not re-run, you may derive title/about from the paste during Phase 2.
 
-Phase 2 items that contain an image embed **must reuse** that line’s `image` / `images` reading from `phase1.json`, as in **Reading images**. If the reading is missing, open the picture before you write the card. Do not invent one.
+Phase 2 items that contain an image embed **must reuse** that line’s `image` / `images` reading from `artifacts/phase1.json`, as in **Reading images**. If the reading is missing, open the picture before you write the card. Do not invent one.
 
-**Browser edits:** In Phase 2, the app POSTs to `index.php?action=save-phase2` and writes moves, tags, reorder, green-check (`checked`), deletes, and `filterLayout` into this same `phase2.json`. **Delete** on a card removes that organized item and records its source lines under `### Deletes` in `phase1-regions.md`, with blame fate `dropped_user`. Phase 3 still saves moves/tags/reorder/deletes/`filterLayout`, but **Suggest** and green-check are locked off (review is finished). Delete stays available. Always **re-read** `phase2.json` and `phase1-regions.md` before Phase 3 or any fidelity fix so user edits and deletes are not overwritten blindly. Do not recreate a deleted item. Preserve each item’s `checked` boolean when rewriting organized items.
+**Browser edits:** In Phase 2, the app POSTs to `index.php?action=save-phase2` and writes moves, tags, reorder, green-check (`checked`), deletes, and `filterLayout` into this same `artifacts/phase2.json`. **Delete** on a card removes that organized item and records its source lines under `### Deletes` in `artifacts/phase1-regions.md`, with blame fate `dropped_user`. Phase 3 still saves moves/tags/reorder/deletes/`filterLayout`, but **Suggest** and green-check are locked off (review is finished). Delete stays available. Always **re-read** `artifacts/phase2.json` and `artifacts/phase1-regions.md` before Phase 3 or any fidelity fix so user edits and deletes are not overwritten blindly. Do not recreate a deleted item. Preserve each item’s `checked` boolean when rewriting organized items.
 
-### `phase2-suggestions.md`
+### `artifacts/phase2-suggestions.md`
 
-User-written feedback saved by the app **during Phase 2 only** (batch folder). May be missing — treat as empty. **Always read this file (if present) before the first Phase 2 write, before any Phase 2 revision, and before advancing to Phase 3.** Apply the feedback when grouping, moving buckets, merging, or fixing fidelity — that rewrite happens as a **Phase 2 pass**, not as Phase 3 tagging. For each item suggestion, you may rewrite the **heading (`title`) and/or the `body`** (either field alone, or both) to match what the user asked for; do not leave a stale title when they asked for a clearer heading, and do not leave a stale body when they asked for clearer wording. Do not invent suggestions; only use what the user wrote. Phase 3 does not open Suggest UI; do not expect new suggestion notes after lock-in.
+User-written feedback saved by the app **during Phase 2 only**, in `inputs/{folder}/artifacts/`. May be missing — treat as empty. **Always read this file (if present) before the first Phase 2 write, before any Phase 2 revision, when they say process the suggestions, and before advancing to Phase 3.** Apply the feedback when grouping, moving buckets, merging, or fixing fidelity — that rewrite happens as a **Phase 2 pass**, not as Phase 3 tagging. For each item suggestion, you may rewrite the **heading (`title`) and/or the `body`** (either field alone, or both) to match what the user asked for; do not leave a stale title when they asked for a clearer heading, and do not leave a stale body when they asked for clearer wording. Do not invent suggestions; only use what the user wrote. Saying **process the suggestions** during Phase 2 rewrites those notes and stays in Phase 2 (**Process the suggestions**). Phase 3 does not open Suggest UI; do not expect new suggestion notes after lock-in.
 
 Format (app-owned; preserve structure when the user edits via the app):
 
@@ -465,11 +622,11 @@ Optional notes about organized item id `t1` (wrong bucket, merge, rewrite headin
 ```
 
 - `## Panel: tasks` / `## Panel: reference` / `## Panel: articleCandidates` — guidance for an entire section (tagging preferences, heading/formatting style, ordering, what belongs in that bucket).
-- `## Item: {id}` — guidance for one organized item (`t1`, `r1`, `a1`, …). Match by `id` from `phase2.json`.
+- `## Item: {id}` — guidance for one organized item (`t1`, `r1`, `a1`, …). Match by `id` from `artifacts/phase2.json`.
 - When applying an item suggestion: rewrite `title` (heading), `body`, or **both**, as needed. Leave a field unchanged only when the suggestion does not call for changing it. If that rewrite changes what a picture says, update the stored `image` / `images` reading too (**Reading images**).
 - When applying a panel suggestion: apply across items in that section (retitle style, reorder, retag, move misfits out, etc.) without inventing requests the user did not write.
 - Omit empty sections. Ignore unknown item ids (item may have been removed).
-- The app POSTs to `index.php?action=save-suggestions` to write this file. Do not wipe it when rewriting `phase2.json`.
+- The app POSTs to `index.php?action=save-suggestions` to write this file. Do not wipe it when rewriting `artifacts/phase2.json`.
 
 ### `shorthands.md` (project root)
 
@@ -495,15 +652,17 @@ Read `app.config.json` and list directories under `inputs/` (ignore files such a
 
 **The project is known** only when one of these is true:
 
-- This message names one existing folder (`sort-scattered`, `inputs/sample`, “use sample”).
+- This message names one existing folder (`sort-scattered`, `inputs/sample`, “use sample”), and it is not a new batch of files waiting on the merge question in **New files or a new folder**.
+- They uploaded notes or pointed at a new folder, and this message already says to follow `inputs/{name}/`, names the new project, or names the project to append into.
 - This same chat already confirmed a folder, you just re-read `app.config.json`, and `inputFolder` is still that folder. If the file no longer matches, they switched projects in the browser and you do not know.
-- `inputFolder` is set, that directory exists, and it is the only directory under `inputs/`.
+- `inputFolder` is set, that directory exists, and it is the only directory under `inputs/`. The message is not a new upload or a new folder of files.
 
 **Ask which project, then stop,** when you do not necessarily know. That includes:
 
 - `inputFolder` is empty, or it is not a directory under `inputs/`.
 - More than one directory exists under `inputs/`, this message does not name one, and this chat has not already confirmed the folder that `inputFolder` still points at. A value left in `app.config.json` at the start of a chat is not enough.
 - Their words fit a different folder than `inputFolder` (a name, a topic, or notes that match another batch).
+- They uploaded notes or pointed at a new folder of files, and this message does not already say to follow that folder, name the new project, or append into a named project. Ask as in **New files or a new folder**. That question replaces the generic folder list for this turn.
 
 Do not guess from the only non-sample folder, from another chat, or from whichever folder looks mid-session.
 
@@ -536,13 +695,13 @@ Announce the detected state briefly (e.g. “Active: `inputs/sample` · phase 2 
 1. **Reset sample and select it** — wipe/recreate `inputs/sample/`, set it as the active project, continue Phase 1.
 2. **See the app with no folder selected** — recreate the sample notes on disk, but leave `inputFolder` empty so the app shows its empty state. This is only a preview of that screen. You still have to pick a folder afterward (or say you want to select sample) before the app can show notes or artifacts.
 3. **Use folder `{name}`** — one option per non-sample directory under `inputs/` (do not offer stale `sample` as “use as-is”; use option 1 to reset + select sample).
-4. **None / use my notes** — if they need a new batch, tell them both ways from **How the user gives you notes**. Folder: create `inputs/{name}/` and dump `.md`/`.txt` notes (separate files, or one file with divider lines such as `---`, `<hr>`, or `***`). Photos in that folder use markdown `![caption](file.png)` or Obsidian `![[file.png]]`, with the image file in the same folder. Then say that a public Evernote or UpNote URL is the automatic path: images are downloaded into `attachments/` and linked for them. Either way, each linked picture is read for text or for what it shows, and that reading stays with the photo. You decide which dividers are a new idea and which are a section of the same article. If they already pasted a public URL, import it instead of only repeating this menu.
+4. **None / use my notes** — if they need a new batch, tell them each way from **How the user gives you notes**. Folder: create `inputs/{name}/` and dump `.md`/`.txt` notes (separate files, or one file with divider lines such as `---`, `<hr>`, or `***`). Photos in that folder use markdown `![caption](file.png)` or Obsidian `![[file.png]]`, with the image file in the same folder. A public Evernote or UpNote URL is the automatic path for one note: images are downloaded into `attachments/` and linked for them. An UpNote HTML export folder (`UpNote_YYYY-MM-DD_HH-MM-SS`) is the path for many notes: one `.html` file per note, images in `Files/`. Each linked picture is read for text or for what it shows, and that reading stays with the photo. You decide which dividers are a new idea and which are a section of the same article. If they already pasted a public URL or gave you an export folder, import it instead of only repeating this menu.
 
 **B. Mid-session** — offer continue first, with phase-specific wording:
 
 1. **Continue `{folder}` …** — keep `app.config.json` as-is; do not wipe artifacts. Word the option by phase:
-   - **Phase 1:** Continue `{folder}` at phase 1 — resume reviewing uncertain marks / shorthand in the app.
-   - **Phase 2:** Continue `{folder}` at phase 2 — open the app and review whether the AI parsed your notes correctly: nothing important dropped, cards read as intended; use **Suggest** on any note that should change.
+   - **Phase 1:** Continue `{folder}` at phase 1 — if `artifacts/phase1-suggestions.md` has notes, process them and rewrite what they suggested; otherwise resume reviewing uncertain marks / shorthand in the app. Remind them they can say **process the suggestions** after they write Suggest notes.
+   - **Phase 2:** Continue `{folder}` at phase 2 — if `artifacts/phase2-suggestions.md` has notes, process them and rewrite what they suggested; otherwise open the app and review whether the AI parsed the notes correctly. Remind them they can say **process the suggestions** after they write Suggest notes on a card or a section.
 2. **Reset sample and select it** — same as A.1 (starts a fresh sample session at phase 1).
 3. **See the app with no folder selected** — same as A.2 (empty-state preview only; you still must pick a folder or select sample afterward).
 4. **Switch to folder `{name}`** — one option per other non-sample directory under `inputs/` (sets that folder, `"phase": 1`, then Phase 1).
@@ -550,8 +709,8 @@ Announce the detected state briefly (e.g. “Active: `inputs/sample` · phase 2 
 
 **C. Final session (phase 3)** — offer:
 
-1. **Continue `{folder}` (phase 3, locked)** — keep config; remind them the app is for **filter + copy** into their permanent notes app. Re-read `phase2.json` and refine tags only if they ask. No Suggest / green-check loop. Also remind: they can always say **“Revert to Phase 2”** in chat, then refresh the app, to unlock Suggest / green-check again.
-2. **Revert to Phase 2** — set `app.config.json` `"phase": 2` and `projects["{inputFolder}"].phase` to `2` (keep `inputFolder`, the rest of `projects`, and `phase2.json`); tell them to refresh the app so Suggest / green-check return.
+1. **Continue `{folder}` (phase 3, locked)** — keep config; remind them the app is for **filter + copy** into their permanent notes app. Re-read `artifacts/phase2.json` and refine tags only if they ask. No Suggest / green-check loop. Also remind: they can always say **“Revert to Phase 2”** in chat, then refresh the app, to unlock Suggest / green-check again.
+2. **Revert to Phase 2** — set `app.config.json` `"phase": 2` and `projects["{inputFolder}"].phase` to `2` (keep `inputFolder`, the rest of `projects`, and `artifacts/phase2.json`); tell them to refresh the app so Suggest / green-check return.
 3. **Start a new batch** — then offer A’s folder picks (reset sample + select, other folders, or create new notes). Do not wipe the finished folder unless they explicitly ask.
 4. **Reset sample and select it** — same as A.1.
 5. **See the app with no folder selected** — same as A.2 (empty-state preview only; you still must pick a folder or select sample afterward).
@@ -561,25 +720,25 @@ Selecting sample is never “open whatever is already there” — **Reset sampl
 
 - **If they choose “Reset sample and select it”:**
   1. Delete the entire `inputs/sample/` directory if it exists.
-  2. Recreate `inputs/sample/` with only the six note files below (exact contents). Do **not** write `phase1.json` or `phase2.json`.
+  2. Recreate `inputs/sample/` with only the six note files below (exact contents). Do **not** write `artifacts/phase1.json` or `artifacts/phase2.json`.
   3. Write `app.config.json` with `"inputFolder": "sample"` and `"phase": 1`.
   4. Continue with Phase 1 on `sample`.
 
 - **If they choose “See the app with no folder selected”:**
   1. Delete the entire `inputs/sample/` directory if it exists.
-  2. Recreate `inputs/sample/` with only the six note files below (exact contents). Do **not** write `phase1.json` or `phase2.json`.
+  2. Recreate `inputs/sample/` with only the six note files below (exact contents). Do **not** write `artifacts/phase1.json` or `artifacts/phase2.json`.
   3. Write `app.config.json` with `"inputFolder": ""` and `"phase": 1` (no project selected).
   4. Tell them to open `index.php` to see the empty-state screen. Remind them this is only a preview — they still must pick a folder or say they want to select sample before the app can show notes/artifacts. Stop and re-offer folder options (without auto-continuing into Phase 1).
 
 - **If they choose “Continue …” (mid or final):**
   1. Do **not** change `inputFolder` / `phase` unless the user asks to advance or switch.
   2. Resume at the current phase:
-     - Phase 1: marks / shorthand loop.
-     - Phase 2: tell them to review in the app whether the AI parsed their notes correctly — nothing dropped unnecessarily; use **Suggest** on any note that should change — then return to chat to apply those notes or advance.
+     - Phase 1: if suggestions are waiting, process them (**Process the suggestions**). Otherwise the marks / shorthand loop. Remind them they can say **process the suggestions** after they write Suggest notes.
+     - Phase 2: if suggestions are waiting, process them (**Process the suggestions**) and stay in Phase 2. Otherwise tell them to review in the app whether the AI parsed their notes correctly — nothing dropped unnecessarily; use **Suggest** on any note that should change. Remind them they can say **process the suggestions** after they write those notes.
      - Phase 3: locked — filter/copy exit; tag refine only if asked. Remind they can say **“Revert to Phase 2”** anytime, then refresh the app.
 
 - **If they choose “Revert to Phase 2”** (from phase 3, or they say that phrase in chat):
-  1. Keep `inputFolder` and do **not** wipe `phase1.json` / `phase2.json` / `phase2-suggestions.md`.
+  1. Keep `inputFolder` and do **not** wipe `artifacts/phase1.json` / `artifacts/phase2.json` / `artifacts/phase2-suggestions.md`.
   2. Write `app.config.json` with `"phase": 2`.
   3. Tell them to **refresh the app** — Suggest / green-check unlock again; resume Phase 2 review (apply suggestions, fidelity, then they can re-advance to Phase 3 when ready).
 
@@ -588,7 +747,7 @@ Selecting sample is never “open whatever is already there” — **Reset sampl
   2. Continue with Phase 1 on that folder.
 
 - **If they choose “None / use my notes” and no suitable folder exists:**
-  1. Tell them both ways. Folder: create `inputs/{name}/`, add `.md`/`.txt` notes, and for a photo put the image in that same folder and link it with `![caption](file.png)` or `![[file.png]]`. Public URL: in Evernote set **Anyone with the link can view** and copy the link; in UpNote use Share → **Copy Link** (phone: **Share Link**). Paste that https URL here. You download images into `inputs/{name}/attachments/` and write the markdown image links. Each linked picture is read for text or for what it shows, and that reading stays with the photo. An `upnote://` link is not the public page. Then re-run once the notes are in the folder.
+  1. Tell them each way. Folder: create `inputs/{name}/`, add `.md`/`.txt` notes, and for a photo put the image in that same folder and link it with `![caption](file.png)` or `![[file.png]]`. Public URL: in Evernote set **Anyone with the link can view** and copy the link; in UpNote use Share → **Copy Link** (phone: **Share Link**). Paste that https URL here. UpNote export: export the notes and give the folder path (`UpNote_YYYY-MM-DD_HH-MM-SS`, or a zip of it). You convert each HTML note to markdown and copy `Files/` images into `inputs/{name}/attachments/`. Each linked picture is read for text or for what it shows, and that reading stays with the photo. An `upnote://` link is not the public page and not the export folder. Then re-run once the notes are in the folder.
 
 #### Sample note templates (recreate exactly; no phase JSON)
 
@@ -670,60 +829,63 @@ WTF is the difference between EXPOSE and publishing -p again
 
 1. Ensure project-root `shorthands.md` exists (create a stub with `# Shorthands` and an empty table if missing).
 2. **Read root `shorthands.md` fully** before marking anything.
-3. Read all note `.md`/`.txt` files in the folder (including `*.url.txt`). Read `phase1-regions.md` if it exists so you can skip embeds on deleted lines.
-4. For **each** image embed that is not inside a fenced code block and not on a deleted line: open the picture and set `image` or `images` as in **Reading images**, **before** writing `phase1.json`. Do not invent text or a scene you did not see. Keep a reading already stored unless it is missing or a suggestion corrects it.
-5. For **each** YouTube / `youtu.be` URL found: run a metadata fetch (oEmbed or watch page) **before** writing `phase1.json`. Fill `youtube.title` / `youtube.about` from that response only. If the fetch fails, use the blocked-`link` path below so the app can collect a browser paste.
-6. For **each** non-YouTube `http(s)` URL (inline in notes **or** in `*.url.txt` files): try to visit the page **before** writing `phase1.json`. Capture surrounding-note text as `link.intent`. On success: fill `link.title` / `link.about` (honor intent), `added: true`, `blocked: false`. On **any** failure to open/read the page: `blocked: true`, `added: false`, do not invent content.
-7. **Preserve** any existing `link.userPaste` / `link.userNote` already saved by the app when rewriting `phase1.json`. If paste text is present for a blocked URL, derive `title`/`about` from it and set `added: true`. Keep any existing `image` / `images` reading the same way, unless you re-read that picture or a suggestion changes it.
-8. Write/update `phase1.json` with line-level marks, YouTube descriptors, link enrichments, and image readings (no placeholder titles, no invented picture text).
-9. Set `app.config.json` `"phase": 1`.
-10. Tell the user to open `index.php` (e.g. `php -S localhost:8765` then browse), review marks / green added descriptors (YouTube, links, and image readings) / **Could not read** lines / **blocked-URL paste panels** / **in-app Suggest** / **numbered note regions and the map**, and **return to this chat** to:
-   - explain any flagged shorthand/symbols (chat **or** read `phase1-suggestions.md` shorthand sections — one note covers every flag of that token), or
-   - apply enrichment Suggest notes from `phase1-suggestions.md`, including a correction to an image reading, or
-   - apply whole-idea notes (`## Idea:`) and per-line notes (`## Line:`) from `phase1-suggestions.md` — the colored edge is the whole idea, a clicked line is that line’s text — or
-   - say they pasted blocked-URL text (re-read `phase1.json` and enrich from `userPaste`), or
+3. Read all note `.md`/`.txt` files in the folder (including `*.url.txt`). Read `artifacts/phase1-regions.md` if it exists so you can skip embeds on deleted lines.
+4. For **each** image embed that is not inside a fenced code block and not on a deleted line: open the picture and set `image` or `images` as in **Reading images**, **before** writing `artifacts/phase1.json`. Do not invent text or a scene you did not see. Keep a reading already stored unless it is missing or a suggestion corrects it.
+5. For **each** YouTube / `youtu.be` URL found: run a metadata fetch (oEmbed or watch page) **before** writing `artifacts/phase1.json`. Fill `youtube.title` / `youtube.about` from that response only. If the fetch fails, use the blocked-`link` path below so the app can collect a browser paste.
+6. For **each** non-YouTube `http(s)` URL (inline in notes **or** in `*.url.txt` files): try to visit the page **before** writing `artifacts/phase1.json`. Capture surrounding-note text as `link.intent`. On success: fill `link.title` / `link.about` (honor intent), `added: true`, `blocked: false`. On **any** failure to open/read the page: `blocked: true`, `added: false`, do not invent content.
+7. **Preserve** any existing `link.userPaste` / `link.userNote` already saved by the app when rewriting `artifacts/phase1.json`. If paste text is present for a blocked URL, derive `title`/`about` from it and set `added: true`. Keep any existing `image` / `images` reading the same way, unless you re-read that picture or a suggestion changes it. Keep any existing `rewrite` unless a suggestion replaces it or the user says it is wrong.
+8. Write/update `artifacts/phase1.json` with line-level marks, YouTube descriptors, link enrichments, and image readings (no placeholder titles, no invented picture text).
+9. Write connections into `artifacts/phase1-links.md` as in **`artifacts/phase1-links.md`**. Use the note ranges the app will show. Preserve every `## Merged` block, and do not recreate a connection for a pair the user already merged.
+10. Set `app.config.json` `"phase": 1`.
+11. Tell the user to open `index.php` (e.g. `php -S localhost:8765` then browse), review marks / green added descriptors (YouTube, links, and image readings) / **Could not read** lines / **blocked-URL paste panels** / **in-app Suggest** / **numbered note regions and the map** / **related-note previews**. In that same message, tell them they can say **process the suggestions** during Phase 1. That rewrites what they suggested and stays in Phase 1. They do not have to wait for Phase 2. They refresh the app to see the rewrites. Then they can **return to this chat** to:
+   - say **process the suggestions** (or that they added Phase 1 Suggest notes) — rewrite what they suggested, as in **Process the suggestions**, or
+   - explain any flagged shorthand/symbols (chat **or** read `artifacts/phase1-suggestions.md` shorthand sections — one note covers every flag of that token), or
+   - apply enrichment Suggest notes from `artifacts/phase1-suggestions.md`, including a correction to an image reading, or
+   - apply whole-idea notes (`## Idea:`) and per-line notes (`## Line:`) from `artifacts/phase1-suggestions.md` — the colored edge is the whole idea, a clicked line is that line’s text — or
+   - say they pasted blocked-URL text (re-read `artifacts/phase1.json` and enrich from `userPaste`), or
    - correct a picture — Suggest on its green line, or say in chat what it actually shows, or
-   - say a region is wrong — they fix that in the app with **Split** or **Merge up** / **Merge down** (saved to `phase1-regions.md`; colors update automatically and neighboring notes never share a color). Read that file before you group notes again, or
+   - say a region is wrong — they fix that in the app with **Split** or **Merge up** / **Merge down** (saved to `artifacts/phase1-regions.md`; colors update automatically and neighboring notes never share a color). Read that file before you group notes again, or
+   - use the related-note preview — switch left or right, open the full note, and merge into the parent or the other way, at the top or the bottom (`artifacts/phase1-links.md`), or
    - say Phase 1 looks good and advance to Phase 2.
 
 In that same message, report image readings as in **Reading images** (how many you read, each `about` when there are five or fewer, and every file you could not read).
 
-**Before rewriting Phase 1 artifacts, and again before Phase 2:** always read `phase1-suggestions.md` if present. For each `## Shorthand:` note, update root `shorthands.md` and remove matching uncertain marks. For each `## Enrichment:` note, revise that line’s `youtube`, `link`, or `image` / `images` fields. For each `## Idea:` note, treat that source range as the user described when you group and word the next phase. For each `## Line:` note, apply that comment to that source line’s text, and to its image reading when the comment is about the picture. Do not wipe `phase1-suggestions.md` unless the user cleared Suggest in the app.
+**Before rewriting Phase 1 artifacts, and again before Phase 2:** always read `artifacts/phase1-suggestions.md` if present. Shorthand notes update root `shorthands.md` and clear those marks. Enrichment notes revise that line’s `youtube`, `link`, or `image` / `images`. When the user asked to **process the suggestions**, wording notes become `rewrite` as in **Process the suggestions**. Grouping-only idea and line notes stay for Phase 2. Do not wipe `artifacts/phase1-suggestions.md` unless the user cleared Suggest in the app. Preserve each existing `rewrite` unless a suggestion replaces it.
 
-Phase 1 may loop: user explains (chat or Suggest) → update root `shorthands.md` / enrichments / image readings → rewrite `phase1.json`; or user pastes blocked URL text in the app → re-read pastes → rewrite link enrichments → user refreshes the app.
+Phase 1 may loop: the user writes Suggest notes, says **process the suggestions**, you rewrite what they suggested (`shorthands.md`, enrichments, `rewrite` on those lines), and they refresh the app. Or the user pastes blocked URL text in the app, you re-read the pastes, rewrite the link enrichments, and they refresh the app.
 
 ### 2. Phase 2 — organize with fidelity
 
 Only after the user confirms Phase 1 is done:
 
 1. Set `app.config.json` `"phase": 2`.
-2. **Read** `inputs/{folder}/phase2-suggestions.md` if it exists (per-item and/or `## Panel: tasks|reference|articleCandidates` feedback from a prior review). Apply it — including rewriting each suggested item’s **heading (`title`) and/or `body`**, and applying whole-section guidance (tagging / heading style / ordering) as needed.
-3. Read `phase1-regions.md` if it exists. A listed split starts a new note at that line; a listed join keeps that line with the previous note. A listed delete stays out of the organized notes (`blame` fate `dropped_user`). Judge every divider (`--` / `---` / `------`, `<hr>`, `**`, or two or more blank lines) as a new idea or as a section of the same article, and write joins for the sections. One blank line is paragraph space when any divider exists. Do not wipe `phase1-regions.md`. Do not drop `### Deletes`.
-4. Read `phase1-suggestions.md` if it exists. Apply every `## Idea:` note to that whole source range and every `## Line:` note to that source line’s text while you group and word the cards. Do not wipe `phase1-suggestions.md`.
+2. **Read** `inputs/{folder}/artifacts/phase2-suggestions.md` if it exists (per-item and/or `## Panel: tasks|reference|articleCandidates` feedback from a prior review). Apply it — including rewriting each suggested item’s **heading (`title`) and/or `body`**, and applying whole-section guidance (tagging / heading style / ordering) as needed.
+3. Read `artifacts/phase1-regions.md` if it exists. A listed split starts a new note at that line; a listed join keeps that line with the previous note. A listed delete stays out of the organized notes (`blame` fate `dropped_user`). Judge every divider (`--` / `---` / `------`, `<hr>`, `**`, or two or more blank lines) as a new idea or as a section of the same article, and write joins for the sections. One blank line is paragraph space when any divider exists. Do not wipe `artifacts/phase1-regions.md`. Do not drop `### Deletes`. Read `artifacts/phase1-links.md` if it exists. A `## Merged` part is not its own card: put that part’s lines at the top or the bottom of the survivor, then the survivor’s own lines between them. Top parts stay in merge order, then the survivor, then bottom parts. If a survivor is itself a part of another note, fold that chain. If a cycle appears, leave the looping merge unapplied and say so. Blame those part lines as `merged` into the survivor’s item. Do not wipe `## Merged`. A connection the user has not merged stays two notes. Do not combine them only because the connection exists.
+4. Read `artifacts/phase1-suggestions.md` if it exists. Apply every `## Idea:` note to that whole source range and every `## Line:` note to that source line’s text while you group and word the cards. When a line has `rewrite`, use that wording as in **Readable note**. Do not wipe `artifacts/phase1-suggestions.md`. Do not drop `rewrite`.
 5. Turn notes into grouped **tasks** and **reference** knowledge; recommend **article candidates**. Enrich **every** item as in **Readable note**: a heading in `title` when the source has none, then one sentence or a short paragraph that says what the idea is, then a blank line, then the original detail. When a source line is a markdown, Obsidian, or HTML image embed, keep that embed in the item body so the photo still shows. Do not replace the picture with a description only. Put the **Reading images** result on the card with that embed. If the reading is missing, open the picture before you write the card.
-6. For YouTube source lines, copy `youtube.title` / `youtube.about` from `phase1.json` into the organized item — never replace with a stub.
+6. For YouTube source lines, copy `youtube.title` / `youtube.about` from `artifacts/phase1.json` into the organized item — never replace with a stub.
 7. For link / `*.url.txt` source lines, copy `link.title` / `link.about` when `added` is true; if still blocked with empty paste, do not invent page content.
 8. Account for every line in `blame` — fidelity first; do not silently drop details.
-9. Tag every organized item (`tasks`, `reference`, `articleCandidates`) and **always write `filterLayout`**, using the tagging and `filterLayout` rules below. Related notes share tags. On a rewrite, keep every tag currently on the item and add any AI tag that is not already there (dedupe case-insensitively). Do not leave an item untagged, and do not delete a tag that is still on the item. Do **not** delete `phase2-suggestions.md`, `phase1-suggestions.md`, or `phase1-regions.md`.
-10. Tell the user to **visit the web app** (`index.php`), refresh, and review whether the AI parsed their notes correctly: that it did **not** drop lines unnecessarily, and that each card reads the way they meant. Each card opens with a heading and a sentence that says what the idea is; their original lines follow. **Actively invite Suggest notes for changing a note** — if a heading, that opening sentence, the body, a bucket, a merge, a detail, or a tag is wrong, they should open **Suggest** on that card (or a section header Suggest for whole-section feedback: tagging, heading style, ordering) and write what to change; those notes save to `phase2-suggestions.md` for the next AI pass, and the AI may rewrite the **heading and/or body** and retag accordingly. Also remind them they can:
+9. Tag every organized item (`tasks`, `reference`, `articleCandidates`) and **always write `filterLayout`**, using the tagging and `filterLayout` rules below. Related notes share tags. On a rewrite, keep every tag currently on the item and add any AI tag that is not already there (dedupe case-insensitively). Do not leave an item untagged, and do not delete a tag that is still on the item. Do **not** delete `artifacts/phase2-suggestions.md`, `artifacts/phase1-suggestions.md`, `artifacts/phase1-regions.md`, or `artifacts/phase1-links.md`.
+10. Tell the user to **visit the web app** (`index.php`), refresh, and review whether the AI parsed their notes correctly: that it did **not** drop lines unnecessarily, and that each card reads the way they meant. Each card opens with a heading and a sentence that says what the idea is; their original lines follow. **Actively invite Suggest notes for changing a note** — if a heading, that opening sentence, the body, a bucket, a merge, a detail, or a tag is wrong, they should open **Suggest** on that card (or a section header Suggest for whole-section feedback: tagging, heading style, ordering) and write what to change. Those notes save to `artifacts/phase2-suggestions.md`. In that same message, tell them they can say **process the suggestions** during Phase 2. That rewrites what they suggested and stays in Phase 2. They do not have to wait for Phase 3. They refresh the app to see the rewrites. Also remind them they can:
    - **green-check** items as they review;
    - see the tags already on each card and in the **Filter** bar, and add, remove, or rename them if one is wrong;
    - **move items** between Scattered / Reference / Articles (and rearrange within a panel);
-   - those panel edits **save into `phase2.json`** via the PHP endpoint so this chat can see them later;
+   - those panel edits **save into `artifacts/phase2.json`** via the PHP endpoint so this chat can see them later;
    - Phase 3 locks Suggest / green-check and only fills tags that are still missing — tags first appear here in Phase 2;
-   - then **return to this chat** so you can apply Suggest notes (re-read `phase2-suggestions.md` + `phase2.json`), or say Phase 2 looks good and start Phase 3.
+   - then **return to this chat** and say **process the suggestions** (re-read `artifacts/phase2-suggestions.md` + `artifacts/phase2.json` and rewrite what they suggested), or say Phase 2 looks good and start Phase 3.
 
 ### 3. Phase 3 — refresh tags, then lock
 
 Tags are already on the cards from Phase 2. Phase 3 does not wait to invent them. Only after the user confirms Phase 2 is done (or explicitly asks for Phase 3):
 
-1. **Re-read** `inputs/{folder}/phase2-suggestions.md` (if present) **and** `phase2.json`. If suggestion notes are still pending, **apply them first** as a Phase 2 content rewrite (grouping / heading (`title`) and/or `body` / buckets / fidelity / tags), then continue. Phase 3 itself does not keep a Suggest loop.
-2. **Re-read** `phase2.json` again so any browser moves/tags/reorder are included.
+1. **Re-read** `inputs/{folder}/artifacts/phase2-suggestions.md` (if present) **and** `artifacts/phase2.json`. If suggestion notes are still pending, **apply them first** as a Phase 2 content rewrite (grouping / heading (`title`) and/or `body` / buckets / fidelity / tags), then continue. Phase 3 itself does not keep a Suggest loop.
+2. **Re-read** `artifacts/phase2.json` again so any browser moves/tags/reorder are included.
 3. Set `app.config.json` `"phase": 3`.
 4. Fill any organized item that is still missing tags, using the tagging rules below. **Preserve** tags the user already set; merge, do not replace their list.
 5. **Refresh `filterLayout`** with the same rules as Phase 2: keep the user’s order, headings, and dividers where they still make sense, and only insert missing tags (with dividers for new major areas).
-6. Write the updated `tags` + `filterLayout` (and keep `blame` / bucket placement / user edits / `checked`) back to `phase2.json`. Do **not** wipe `phase2-suggestions.md`.
-7. Tell the user to refresh `index.php`: Phase 3 is **locked in** — no Suggest buttons, no green-check marking. The app’s job now is to **filter by tag and Copy** cards (or whole panels) into their permanent notes app. Tag/move tweaks still save to `phase2.json`. **Delete** still removes an idea. Return to chat only to refine tags if needed. **Always mention** they can return to Phase 2 anytime by saying **“Revert to Phase 2”** in this chat, then refreshing the app (Suggest / green-check unlock; organized notes stay). To bring a deleted idea back, they open Phase 1 and choose **Restore**.
+6. Write the updated `tags` + `filterLayout` (and keep `blame` / bucket placement / user edits / `checked`) back to `artifacts/phase2.json`. Do **not** wipe `artifacts/phase2-suggestions.md`.
+7. Tell the user to refresh `index.php`: Phase 3 is **locked in** — no Suggest buttons, no green-check marking. The app’s job now is to **filter by tag and Copy** cards (or whole panels) into their permanent notes app. Tag/move tweaks still save to `artifacts/phase2.json`. **Delete** still removes an idea. Return to chat only to refine tags if needed. **Always mention** they can return to Phase 2 anytime by saying **“Revert to Phase 2”** in this chat, then refreshing the app (Suggest / green-check unlock; organized notes stay). To bring a deleted idea back, they open Phase 1 and choose **Restore**.
 
 #### Tagging rules (Phase 2 first write; Phase 3 only fills gaps)
 
@@ -736,7 +898,7 @@ Tags are already on the cards from Phase 2. Phase 3 does not wait to invent them
 
 #### `filterLayout` rules (Phase 2 and Phase 3 — always)
 
-- **Always** emit `filterLayout` when writing Phase 2 or Phase 3 `phase2.json`. The app shows these groups in the Filter bar as soon as Phase 2 is on screen.
+- **Always** emit `filterLayout` when writing Phase 2 or Phase 3 `artifacts/phase2.json`. The app shows these groups in the Filter bar as soon as Phase 2 is on screen.
 - Group related tags together (same area / hierarchy), then put a divider between groups.
 - Optionally name each group with `{ "type": "heading", "name": "…" }` immediately before that group’s tags (after a divider, or at the start for the first group). Headings are labels only — not filterable tags.
 - Example shape: heading `Web` → `nginx`, `certs` → divider → heading `Containers` → `docker`, `compose` → divider → `node`, `tooling`.
@@ -746,26 +908,26 @@ Tags are already on the cards from Phase 2. Phase 3 does not wait to invent them
 
 ## Agent checklist
 
-1. On every user message: read `app.config.json` and list `inputs/` folders. If you do not necessarily know which project (**Which project**), ask which folder and stop. When you know, announce folder + phase. On a start, then detect **no folder** / **mid-session** (phase 1–2) / **final session** (phase 3) and offer the matching option set from §0. A public Evernote or UpNote URL is an import, not only a menu: follow **How the user gives you notes** (download images into `attachments/`, link them with markdown image syntax, then continue). When you explain the folder method, also mention markdown `![caption](file.png)` and Obsidian `![[file.png]]` with the image in that same inputs folder, and that a public Evernote or UpNote URL downloads the images for them. Say that each linked picture is read for text or for what it shows, and that reading stays with the photo.
-2. Mid-session: offer **Continue** first (phase 2 wording: review parse fidelity — nothing dropped; invite **Suggest** for notes that should change); Final: offer **Continue (phase 3, locked)** first — filter/copy exit — and remind **“Revert to Phase 2”** then refresh unlocks Suggest again. Do not wipe an in-progress or finished batch unless they choose a reset/switch.
-3. If reset sample + select: delete `inputs/sample/`, recreate note files only (six files including `0-preface.md`, `a.url.txt`, and `b.url.txt`; no `phase1.json` / `phase2.json`), set `app.config.json` to `sample` phase 1, continue Phase 1.
+1. On every user message: read `app.config.json` and list `inputs/` folders. If they uploaded notes or pointed at a new folder of files, follow **New files or a new folder** and stop when that question is still open. If you do not necessarily know which project (**Which project**), ask which folder and stop. When you know, announce folder + phase. On a start, then detect **no folder** / **mid-session** (phase 1–2) / **final session** (phase 3) and offer the matching option set from §0. A public Evernote or UpNote URL, and an UpNote HTML export folder, are imports, not only a menu: follow **How the user gives you notes**. A URL downloads images into `attachments/` and links them. An export (`UpNote_YYYY-MM-DD_HH-MM-SS`) becomes one markdown file per note, with `Files/` images copied into `attachments/`. When you explain the folder method, also mention markdown `![caption](file.png)` and Obsidian `![[file.png]]` with the image in that same inputs folder, and mention the public URL and the UpNote export. Say that each linked picture is read for text or for what it shows, and that reading stays with the photo.
+2. Mid-session: offer **Continue** first (phase 2 wording: if suggestions are waiting, process them and rewrite what they suggested; otherwise review parse fidelity — nothing dropped — and invite **Suggest**, then **process the suggestions**); Final: offer **Continue (phase 3, locked)** first — filter/copy exit — and remind **“Revert to Phase 2”** then refresh unlocks Suggest again. Do not wipe an in-progress or finished batch unless they choose a reset/switch.
+3. If reset sample + select: delete `inputs/sample/`, recreate note files only (six files including `0-preface.md`, `a.url.txt`, and `b.url.txt`; no `artifacts/phase1.json` / `artifacts/phase2.json`), set `app.config.json` to `sample` phase 1, continue Phase 1.
 4. If “See the app with no folder selected”: same recreate, reset `app.config.json` to `"inputFolder": ""` and `"phase": 1`; empty-state preview only — they still must pick a folder or select sample afterward; re-offer folders.
 5. If another / switch folder: update `app.config.json` to that folder phase 1.
 6. Read root `shorthands.md` before any uncertainty marks.
-7. Never treat root `shorthands.md` / `phase1.json` / `phase1-suggestions.md` / `phase1-regions.md` / `phase2.json` / `phase2-suggestions.md` / `attachments/` / image files as source notes. An image embed line inside a `.md` or `.txt` note is a source line. Do not mark `![...](...)` or `![[...]]` as uncertain. Read the picture as in **Reading images**. In Phase 2, keep that embed in the card body and keep the reading with it.
+7. Never treat root `shorthands.md`, anything inside `artifacts/` or `attachments/`, or image files as source notes. A `.md` or `.txt` file in the batch folder is a source note even when it is named `phase1-links.md` or another phase filename. An image embed line inside a `.md` or `.txt` note is a source line. Do not mark `![...](...)` or `![[...]]` as uncertain. Read the picture as in **Reading images**. In Phase 2, keep that embed in the card body and keep the reading with it.
 8. Phase 1 artifacts must be visible in the app after refresh.
 9. Every YouTube URL: metadata fetch first; non-placeholder `title`/`about`; `youtube.added: true`. On fetch failure: prefer blocked `link` panel (or `YouTube (lookup failed)` fallback).
 10. Every non-YouTube URL and every `*.url.txt`: try fetch; set `link` with intent from surrounding text; on failure `blocked: true` and wait for app paste (`userPaste`/`userNote`). Preserve pastes across rewrites. After paste: derive `title`/`about`, set `added: true`.
-11. Every image embed: during Phase 1, open the picture and set `image` or `images` as in **Reading images**, before writing `phase1.json`. Keep a stored reading when rewriting unless it is missing or a suggestion corrects it. Do not invent text or a scene you did not see. After Phase 1, report how many pictures you read and name every file you could not read.
-12. Before rewriting Phase 1: read `phase1-suggestions.md` if present; apply shorthand notes to `shorthands.md` (one token note covers all flags of that token) and enrichment notes to `youtube` / `link` / `image` / `images` fields; keep `## Idea:` and `## Line:` notes for the next phase; do not wipe that file unless cleared in the app. Whenever grouping notes or answering which lines are one idea, read `phase1-regions.md` if present and honor its splits, joins, and deletes. A deleted line is not an idea. Judge each divider yourself (`--`, `---`, `------`, `<hr>`, a line of asterisks, or two or more blank lines in a row): a new idea stays split; a section of the same idea or article is joined. One blank line is paragraph space when any divider exists. Dash length does not decide. Single blank lines are the candidates only when the file has no divider. Neighboring notes never share a color. Do not wipe `phase1-regions.md`. Do not remove `### Deletes` unless the user restored that idea.
-13. Before any Phase 2 write or revision: read `phase2-suggestions.md` if present; apply panel/item feedback (rewrite item `title` and/or `body` as the suggestion requires); do not wipe that file. If that rewrite changes what a picture says, update the stored image reading too. Also read `phase1-suggestions.md` and apply every `## Idea:` note to that whole source range and every `## Line:` note to that source line’s text. Do not wipe `phase1-suggestions.md`.
+11. Every image embed: during Phase 1, open the picture and set `image` or `images` as in **Reading images**, before writing `artifacts/phase1.json`. Keep a stored reading when rewriting unless it is missing or a suggestion corrects it. Do not invent text or a scene you did not see. After Phase 1, report how many pictures you read and name every file you could not read.
+12. Before rewriting Phase 1: read `artifacts/phase1-suggestions.md` if present. Apply shorthand notes to `shorthands.md` (one token note covers all flags of that token) and enrichment notes to `youtube` / `link` / `image` / `images` fields. When the user asked to **process the suggestions**, write wording changes into `rewrite` (**Process the suggestions**) and stay in Phase 1. Grouping-only `## Idea:` and `## Line:` notes stay for Phase 2. Preserve an existing `rewrite` unless a suggestion replaces it. Do not wipe that file unless cleared in the app. Tell the user they can say **process the suggestions** during Phase 1. Whenever grouping notes or answering which lines are one idea, read `artifacts/phase1-regions.md` if present and honor its splits, joins, and deletes. A deleted line is not an idea. Judge each divider yourself (`--`, `---`, `------`, `<hr>`, a line of asterisks, or two or more blank lines in a row): a new idea stays split; a section of the same idea or article is joined. One blank line is paragraph space when any divider exists. Dash length does not decide. Single blank lines are the candidates only when the file has no divider. Neighboring notes never share a color. Do not wipe `artifacts/phase1-regions.md`. Do not remove `### Deletes` unless the user restored that idea. When rewriting Phase 1, write connections into `artifacts/phase1-links.md` and preserve every `## Merged` block. Do not recreate a connection for a pair the user already merged. Do not wipe `artifacts/phase1-links.md`.
+13. Before any Phase 2 write or revision: read `artifacts/phase2-suggestions.md` if present; apply panel/item feedback (rewrite item `title` and/or `body` as the suggestion requires); do not wipe that file. When the user says **process the suggestions** during Phase 2, rewrite only what they suggested and stay in Phase 2 (**Process the suggestions**). Tell them they can say that during Phase 2. If that rewrite changes what a picture says, update the stored image reading too. Also read `artifacts/phase1-suggestions.md` and apply every `## Idea:` note to that whole source range and every `## Line:` note to that source line’s text. Do not wipe `artifacts/phase1-suggestions.md`.
 14. Phase 2 YouTube items reuse Phase 1 `youtube.title` / `youtube.about`. Link items reuse Phase 1 `link.title` / `link.about` when added. Image embeds reuse Phase 1 `image` / `images` (**Reading images**). If that reading is missing, open the picture before writing the card.
-15. Phase 2: every line in every note file appears in `blame`. Every organized item has a human heading and an opening sentence or short paragraph that says what the idea is, then the original detail (**Readable note**), including each image reading with its embed. Every organized item has area tags, and `filterLayout` groups those tags for the Filter bar. Preserve tags the user already edited in the app. Preserve a heading or opening sentence they already fixed.
+15. Phase 2: every line in every note file appears in `blame`. Every organized item has a human heading and an opening sentence or short paragraph that says what the idea is, then the original detail (**Readable note**), including each image reading with its embed and any Phase 1 `rewrite`. Every organized item has area tags, and `filterLayout` groups those tags for the Filter bar. Preserve tags the user already edited in the app. Preserve a heading or opening sentence they already fixed. Preserve `rewrite`.
 16. Do not advance to Phase 2 without explicit user confirmation.
-17. After Phase 2 (and when continuing a phase-2 session): remind the user to review in the app whether the AI parsed their notes correctly — nothing dropped unnecessarily; **invite Suggest on any note that should change** (heading and/or body, bucket, merge, detail, tag, or an image reading → `phase2-suggestions.md`; next pass may rewrite `title` and/or `body` and retag); tags are already on each card and in the Filter bar (writes `phase2.json`). Phase 3 only fills tags that are still missing, then locks review.
-18. Before Phase 3 (and before fidelity rewrites): re-read `phase2.json` and `phase2-suggestions.md` from disk; apply any pending suggestions as a Phase 2 rewrite, including tags, before filling any tag that is still missing.
+17. After Phase 2 (and when continuing a phase-2 session): remind the user to review in the app whether the AI parsed their notes correctly — nothing dropped unnecessarily; **invite Suggest on any note that should change** (heading and/or body, bucket, merge, detail, tag, or an image reading → `artifacts/phase2-suggestions.md`). Tell them they can say **process the suggestions** during Phase 2. That rewrites what they suggested and stays in Phase 2. Tags are already on each card and in the Filter bar (writes `artifacts/phase2.json`). Phase 3 only fills tags that are still missing, then locks review.
+18. Before Phase 3 (and before fidelity rewrites): re-read `artifacts/phase2.json` and `artifacts/phase2-suggestions.md` from disk; apply any pending suggestions as a Phase 2 rewrite, including tags, before filling any tag that is still missing.
 19. Do not advance to Phase 3 without explicit user confirmation.
-20. Phase 3: keep the Phase 2 tags; fill any item that is still untagged; preserve user tags; **refresh `filterLayout` with dividers between major tag groups**; write back to `phase2.json`; set phase 3. Remind: locked — filter + Copy into their notes app; no Suggest / green-check; they can always say **“Revert to Phase 2”** then refresh the app.
+20. Phase 3: keep the Phase 2 tags; fill any item that is still untagged; preserve user tags; **refresh `filterLayout` with dividers between major tag groups**; write back to `artifacts/phase2.json`; set phase 3. Remind: locked — filter + Copy into their notes app; no Suggest / green-check; they can always say **“Revert to Phase 2”** then refresh the app.
 21. On **“Revert to Phase 2”**: set `"phase": 2` (keep folder + artifacts); tell them to refresh the app; resume Phase 2.
 22. After each write, remind the user how to return to Cursor / Claude Code to continue (Phase 3: optional tag refine, or **“Revert to Phase 2”**).
 
@@ -780,13 +942,16 @@ Across **all phases**, the user can drive the harness with short phrases:
 After Phase 1 writes, also tell them they can say things like:
 
 - “`wtf` means write the function”
-- “I added Phase 1 Suggest notes in the app — continue”
+- “process the suggestions”
+- “I added Phase 1 Suggest notes — process them”
 - “I pasted the blocked URL text in the app — continue”
 - “The picture on line 4 is the nginx error, not a diagram”
 - “Phase 1 looks good — start Phase 2”
 
 After Phase 2 writes:
 
+- “process the suggestions”
+- “I added Phase 2 Suggest notes — process them”
 - “Merge t1 and t3”
 - “Rewrite the heading on t2 to …” / “Rewrite the body on r1 to …”
 - “Line 12 in braindump.md should stay as reference, not a task”

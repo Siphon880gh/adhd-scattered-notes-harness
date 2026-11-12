@@ -68,7 +68,7 @@ if (
         exit;
     }
 
-    $phase2Path = $dir . '/phase2.json';
+    $phase2Path = artifact_path($dir, 'phase2.json');
     $existing = load_json_file($phase2Path) ?? [];
     $beforeOrganized = normalize_organized(
         is_array($existing['organized'] ?? null) ? $existing['organized'] : []
@@ -93,9 +93,9 @@ if (
         $existing['notebookOrder'] = normalize_notebook_order($existing['notebookOrder'], $existing['organized']);
     }
 
-    if (!save_json_file($phase2Path, $existing)) {
+    if (!save_artifact_json($dir, 'phase2.json', $existing)) {
         http_response_code(500);
-        echo json_encode(['ok' => false, 'error' => 'Could not write phase2.json.']);
+        echo json_encode(['ok' => false, 'error' => 'Could not write artifacts/phase2.json.']);
         exit;
     }
 
@@ -132,7 +132,7 @@ if (
     $suggestions = normalize_phase2_suggestions($payload);
     if (!save_phase2_suggestions($dir, $suggestions)) {
         http_response_code(500);
-        echo json_encode(['ok' => false, 'error' => 'Could not write phase2-suggestions.md.']);
+        echo json_encode(['ok' => false, 'error' => 'Could not write artifacts/phase2-suggestions.md.']);
         exit;
     }
 
@@ -169,11 +169,11 @@ if (
     $userPaste = isset($payload['userPaste']) ? (string) $payload['userPaste'] : '';
     $userNote = isset($payload['userNote']) ? (string) $payload['userNote'] : '';
 
-    $phase1Path = $dir . '/phase1.json';
+    $phase1Path = artifact_path($dir, 'phase1.json');
     $existing = load_json_file($phase1Path);
     if ($existing === null) {
         http_response_code(400);
-        echo json_encode(['ok' => false, 'error' => 'phase1.json is missing.']);
+        echo json_encode(['ok' => false, 'error' => 'artifacts/phase1.json is missing.']);
         exit;
     }
 
@@ -184,9 +184,9 @@ if (
         exit;
     }
 
-    if (!save_json_file($phase1Path, $applied['phase1'])) {
+    if (!save_artifact_json($dir, 'phase1.json', $applied['phase1'])) {
         http_response_code(500);
-        echo json_encode(['ok' => false, 'error' => 'Could not write phase1.json.']);
+        echo json_encode(['ok' => false, 'error' => 'Could not write artifacts/phase1.json.']);
         exit;
     }
 
@@ -237,7 +237,7 @@ if (
     $suggestions = normalize_phase1_suggestions($payload);
     if (!save_phase1_suggestions($dir, $suggestions)) {
         http_response_code(500);
-        echo json_encode(['ok' => false, 'error' => 'Could not write phase1-suggestions.md.']);
+        echo json_encode(['ok' => false, 'error' => 'Could not write artifacts/phase1-suggestions.md.']);
         exit;
     }
 
@@ -284,7 +284,7 @@ if (
         exit;
     }
 
-    $lines = lines_for_file($dir, $file, load_json_file($dir . '/phase1.json'));
+    $lines = lines_for_file($dir, $file, load_json_file(artifact_path($dir, 'phase1.json')));
     $regions = load_phase1_regions($dir);
     $validLines = [];
     foreach ($lines as $i => $line) {
@@ -314,7 +314,7 @@ if (
     }
     if (!save_phase1_regions($dir, $regions)) {
         http_response_code(500);
-        echo json_encode(['ok' => false, 'error' => 'Could not write phase1-regions.md.']);
+        echo json_encode(['ok' => false, 'error' => 'Could not write artifacts/phase1-regions.md.']);
         exit;
     }
 
@@ -326,6 +326,38 @@ if (
         'joins' => $overrides['joins'],
         'deletes' => $overrides['deletes'],
     ]);
+    exit;
+}
+
+if (
+    $_SERVER['REQUEST_METHOD'] === 'POST'
+    && isset($_GET['action'])
+    && (string) $_GET['action'] === 'phase1-files'
+) {
+    header('Content-Type: application/json; charset=utf-8');
+
+    if (!$folderExists || $phase !== 1) {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'error' => 'File edits are only available in Phase 1.']);
+        exit;
+    }
+
+    $raw = file_get_contents('php://input');
+    $payload = is_string($raw) ? json_decode($raw, true) : null;
+    if (!is_array($payload)) {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'error' => 'Expected a file edit.']);
+        exit;
+    }
+
+    $result = phase1_note_file_op($dir, $payload);
+    if (!$result['ok']) {
+        http_response_code(400);
+        echo json_encode($result);
+        exit;
+    }
+
+    echo json_encode($result);
     exit;
 }
 
@@ -381,7 +413,7 @@ if (
     }
     if (!save_phase1_regions($dir, $regions)) {
         http_response_code(500);
-        echo json_encode(['ok' => false, 'error' => 'Could not write phase1-regions.md.']);
+        echo json_encode(['ok' => false, 'error' => 'Could not write artifacts/phase1-regions.md.']);
         exit;
     }
 
@@ -389,6 +421,133 @@ if (
         'ok' => true,
         'file' => $file,
         'deletes' => $kept,
+    ]);
+    exit;
+}
+
+if (
+    $_SERVER['REQUEST_METHOD'] === 'POST'
+    && isset($_GET['action'])
+    && (string) $_GET['action'] === 'save-phase1-links'
+) {
+    header('Content-Type: application/json; charset=utf-8');
+
+    if (!$folderExists || $phase !== 1) {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'error' => 'Related-note merges are only available in Phase 1.']);
+        exit;
+    }
+
+    $raw = file_get_contents('php://input');
+    $payload = is_string($raw) ? json_decode($raw, true) : null;
+    if (!is_array($payload)) {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'error' => 'Expected JSON body with connections and merged notes.']);
+        exit;
+    }
+
+    $known = [];
+    $phase1ForLines = load_json_file(artifact_path($dir, 'phase1.json'));
+    foreach (list_note_files($dir) as $noteName) {
+        $max = 0;
+        foreach (lines_for_file($dir, $noteName, $phase1ForLines) as $i => $lineRow) {
+            if (!is_array($lineRow)) {
+                continue;
+            }
+            $n = (int) ($lineRow['n'] ?? ($i + 1));
+            if ($n > $max) {
+                $max = $n;
+            }
+        }
+        $known[$noteName] = $max;
+    }
+    $refOk = static function (array $ref) use ($known): bool {
+        $file = (string) ($ref['file'] ?? '');
+        $end = (int) ($ref['end'] ?? 0);
+
+        return isset($known[$file]) && $end <= $known[$file];
+    };
+    $links = normalize_phase1_links($payload);
+    $connections = [];
+    foreach ($links['connections'] as $row) {
+        if (!$refOk($row['parent'])) {
+            continue;
+        }
+        $related = [];
+        foreach ($row['related'] as $child) {
+            if ($refOk($child)) {
+                $related[] = $child;
+            }
+        }
+        if ($related === []) {
+            continue;
+        }
+        $row['related'] = $related;
+        $connections[] = $row;
+    }
+    $merged = [];
+    foreach ($links['merged'] as $row) {
+        if ($refOk($row['survivor']) && $refOk($row['part'])) {
+            $merged[] = $row;
+        }
+    }
+    $links = normalize_phase1_links(['connections' => $connections, 'merged' => $merged]);
+    if (!save_phase1_links($dir, $links)) {
+        http_response_code(500);
+        echo json_encode(['ok' => false, 'error' => 'Could not write artifacts/phase1-links.md.']);
+        exit;
+    }
+
+    echo json_encode([
+        'ok' => true,
+        'links' => $links,
+    ]);
+    exit;
+}
+
+if (
+    isset($_GET['action'])
+    && (string) $_GET['action'] === 'undo-journal'
+) {
+    header('Content-Type: application/json; charset=utf-8');
+
+    if (!$folderExists || (int) $phase !== 1) {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'error' => 'Undo history is kept in Phase 1.']);
+        exit;
+    }
+
+    if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+        echo json_encode([
+            'ok' => true,
+            'items' => phase1_undo_journal_load($dir),
+        ]);
+        exit;
+    }
+
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        echo json_encode(['ok' => false, 'error' => 'Use GET or POST.']);
+        exit;
+    }
+
+    $raw = file_get_contents('php://input');
+    $payload = is_string($raw) ? json_decode($raw, true) : null;
+    if (!is_array($payload)) {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'error' => 'Expected a JSON undo history.']);
+        exit;
+    }
+    $incoming = $payload['items'] ?? [];
+    if (!is_array($incoming)) {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'error' => 'items must be a list.']);
+        exit;
+    }
+
+    echo json_encode([
+        'ok' => true,
+        'items' => phase1_undo_journal_merge($dir, $incoming),
     ]);
     exit;
 }
@@ -406,11 +565,11 @@ if (
         exit;
     }
 
-    $phase2Path = $dir . '/phase2.json';
+    $phase2Path = artifact_path($dir, 'phase2.json');
     $existing = load_json_file($phase2Path);
     if ($existing === null) {
         http_response_code(400);
-        echo json_encode(['ok' => false, 'error' => 'phase2.json is missing.']);
+        echo json_encode(['ok' => false, 'error' => 'artifacts/phase2.json is missing.']);
         exit;
     }
 
@@ -564,8 +723,8 @@ if ($activeFile === '' || !in_array($activeFile, $noteFiles, true)) {
     $activeFile = $noteFiles[0] ?? '';
 }
 
-$phase1 = $folderExists ? load_json_file($dir . '/phase1.json') : null;
-$phase2 = $folderExists ? load_json_file($dir . '/phase2.json') : null;
+$phase1 = $folderExists ? load_json_file(artifact_path($dir, 'phase1.json')) : null;
+$phase2 = $folderExists ? load_json_file(artifact_path($dir, 'phase2.json')) : null;
 $phase1Suggestions = $folderExists
     ? load_phase1_suggestions($dir)
     : normalize_phase1_suggestions(null);
@@ -682,6 +841,51 @@ function lines_for_file(string $dir, string $file, ?array $phase1): array
         return $phase1['files'][$file]['lines'];
     }
     return raw_file_lines($dir . '/' . $file);
+}
+
+/**
+ * Notes the Phase 1 carousel can preview, plus the skill's connections and the user's merges.
+ *
+ * @param list<string> $noteFiles
+ * @param array<string, mixed>|null $phase1
+ * @param array<string, array{splits: list<int>, joins: list<int>, deletes: list<int>}> $regions
+ * @return array{notes: list<array<string, mixed>>, connections: list<array<string, mixed>>, merged: list<array<string, mixed>>}
+ */
+function phase1_links_payload(string $dir, array $noteFiles, ?array $phase1, array $regions): array
+{
+    $notes = [];
+    foreach ($noteFiles as $file) {
+        $lines = lines_for_file($dir, $file, $phase1);
+        $overrides = $regions[$file] ?? ['splits' => [], 'joins' => [], 'deletes' => []];
+        $pack = phase1_thoughts($lines, $overrides);
+        foreach ($pack['thoughts'] as $thought) {
+            $chunks = [];
+            foreach ($thought['indexes'] as $i) {
+                $row = $lines[$i] ?? null;
+                if (!is_array($row)) {
+                    continue;
+                }
+                $sourceText = (string) ($row['text'] ?? '');
+                $rewrite = trim((string) ($row['rewrite'] ?? ''));
+                $chunks[] = $rewrite !== '' ? $rewrite . "\n" . $sourceText : $sourceText;
+            }
+            $notes[] = [
+                'file' => $file,
+                'start' => (int) $thought['start'],
+                'end' => (int) $thought['end'],
+                'hue' => (int) $thought['hue'],
+                'preview' => (string) $thought['preview'],
+                'text' => implode("\n", $chunks),
+            ];
+        }
+    }
+    $links = load_phase1_links($dir);
+
+    return [
+        'notes' => $notes,
+        'connections' => $links['connections'],
+        'merged' => $links['merged'],
+    ];
 }
 
 /**
@@ -864,6 +1068,162 @@ function render_why_not_automatic(): void
 }
 
 /**
+ * Long phase instructions. The open/closed choice is one preference for every
+ * phase, restored from localStorage before paint.
+ */
+function phase_glance(string $label): string
+{
+    return '<mark class="phase-glance">' . e($label) . '</mark>';
+}
+
+function ui_icon(string $name): string
+{
+    $paths = [
+        'own' => 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5M14 3v5h5M15 15h6M18 12v6',
+        'split' => 'M12 3v18M8 8 5 12l3 4M16 8l3 4-3 4',
+        'merge' => 'M8 7v5a4 4 0 0 0 8 0V7M8 7 5 10M8 7l3 3M16 7l-3 3M16 7l3 3',
+        'trash' => 'M4 7h16M9 7V5h6v2M8 7l1 12h6l1-12',
+        'reorder' => 'M8 7 5 10l3 3M5 10h6M16 17l3-3-3-3M19 14h-6',
+    ];
+    $d = $paths[$name] ?? '';
+
+    return '<svg class="ui-icon" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="' . $d . '" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+}
+
+/**
+ * @param list<string> $glance
+ */
+function phase_guide_open(array $glance = []): void
+{
+    echo '<details class="banner__guide" data-phase-guide>';
+    echo '<summary class="banner__guide-summary">';
+    echo '<span class="banner__guide-label">How this phase works</span>';
+    if ($glance !== []) {
+        echo '<span class="banner__guide-glance">';
+        foreach ($glance as $label) {
+            echo phase_glance($label);
+        }
+        echo '</span>';
+    }
+    echo '<span class="banner__guide-action" data-phase-guide-action>Collapse</span>';
+    echo '</summary>';
+    echo '<div class="banner__guide-body">';
+}
+
+function phase_guide_close(): void
+{
+    echo '</div></details>';
+    echo <<<'HTML'
+<script>
+(function () {
+    var el = document.currentScript && document.currentScript.previousElementSibling;
+    if (!el || !el.hasAttribute("data-phase-guide")) return;
+    try {
+        el.open = localStorage.getItem("scattered-notes:phase-guide") !== "collapsed";
+    } catch (e) {
+        el.open = true;
+    }
+    var action = el.querySelector("[data-phase-guide-action]");
+    if (action) action.textContent = el.open ? "Collapse" : "Expand";
+})();
+</script>
+HTML;
+}
+
+/**
+ * Phase 1 file mark. Click cycles Original → Addressed → Review Later.
+ * The label eases open in CSS on hover, keyboard focus, and press.
+ */
+function render_file_status_button(): void
+{
+    echo <<<'HTML'
+<span class="file-status-slot"><button type="button" class="file-status" data-file-status data-status="original" aria-label="Original. Click to set Addressed.">
+    <span class="file-status__icon" aria-hidden="true">
+        <svg class="file-status__glyph file-status__glyph--original" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.15 2.2h5.2L12.7 5.55V13.8H4.15z"/><path d="M9.25 2.35V5.6h3.3"/></svg>
+        <svg class="file-status__glyph file-status__glyph--addressed" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.15"/><path d="M5.2 8.2 7.15 10.15 11 6.2"/></svg>
+        <svg class="file-status__glyph file-status__glyph--later" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.15"/><path d="M8 4.85V8.1L10.2 9.4"/></svg>
+    </span>
+    <span class="file-status__label" data-file-status-label>Original</span>
+</button></span>
+HTML;
+}
+
+/** Restore the sidebar file order before paint. */
+function render_file_order_boot(): void
+{
+    echo <<<'HTML'
+<script>
+(function () {
+    var list = document.querySelector("[data-file-nav-scroll]");
+    if (!list) return;
+    var key = "scattered-notes:file-order:" + (document.body.getAttribute("data-input-folder") || "");
+    var order = [];
+    try {
+        order = JSON.parse(localStorage.getItem(key) || "[]");
+    } catch (e) {}
+    if (!Array.isArray(order) || !order.length) return;
+    var items = Array.prototype.slice.call(list.children);
+    var byName = {};
+    items.forEach(function (li) {
+        var row = li.querySelector("[data-file-nav]");
+        if (row) byName[row.getAttribute("data-file-nav") || ""] = li;
+    });
+    var placed = {};
+    order.forEach(function (name) {
+        if (!byName[name]) return;
+        list.appendChild(byName[name]);
+        placed[name] = true;
+    });
+    items.forEach(function (li) {
+        var row = li.querySelector("[data-file-nav]");
+        var name = row ? row.getAttribute("data-file-nav") || "" : "";
+        if (!placed[name]) list.appendChild(li);
+    });
+})();
+</script>
+HTML;
+}
+
+/** Restore file marks before paint. Labels stay in sync with assets/app.js. */
+function render_file_status_boot(): void
+{
+    echo <<<'HTML'
+<script>
+(function () {
+    var order = ["original", "addressed", "later"];
+    var labels = { original: "Original", addressed: "Addressed", later: "Review Later" };
+    var key = "scattered-notes:file-status:" + (document.body.getAttribute("data-input-folder") || "");
+    var saved = {};
+    try {
+        var parsed = JSON.parse(localStorage.getItem(key) || "{}");
+        if (parsed && typeof parsed === "object") saved = parsed;
+    } catch (e) {}
+    var nodes = document.querySelectorAll("[data-file-status]");
+    for (var i = 0; i < nodes.length; i++) {
+        var btn = nodes[i];
+        var row = btn.closest("[data-file-nav]");
+        var file = row ? row.getAttribute("data-file-nav") || "" : "";
+        var status = saved[file];
+        if (order.indexOf(status) < 0) status = "original";
+        var next = order[(order.indexOf(status) + 1) % order.length];
+        btn.setAttribute("data-status", status);
+        var label = btn.querySelector("[data-file-status-label]");
+        if (label) label.textContent = labels[status];
+        btn.setAttribute("aria-label", labels[status] + ". Click to set " + labels[next] + ".");
+    }
+    var scroller = document.querySelector("[data-file-nav-scroll]");
+    if (scroller) {
+        var scrollKey = "scattered-notes:file-nav-scroll:" + (document.body.getAttribute("data-input-folder") || "");
+        var scrollTop = 0;
+        try { scrollTop = parseInt(localStorage.getItem(scrollKey) || "0", 10) || 0; } catch (e) {}
+        if (scrollTop > 0) scroller.scrollTop = scrollTop;
+    }
+})();
+</script>
+HTML;
+}
+
+/**
  * Source ref as a button that opens the original note file in the viewer.
  * Shows plain text when the file is not in this folder.
  */
@@ -998,7 +1358,7 @@ function render_item_cards(array $items, string $bucket, string $emptyLabel, arr
             echo '<span class="item-card__suggest-label">Suggest</span>';
             echo '</button>';
             echo '<div class="item-card__suggest-panel" data-suggest-panel hidden>';
-            echo '<label class="item-card__suggest-caption" for="' . e($suggestFieldId) . '">Tell the AI how to change this note</label>';
+            echo '<label class="item-card__suggest-caption" for="' . e($suggestFieldId) . '">Tell the AI how to change this note. Then say process the suggestions in chat.</label>';
             echo '<textarea class="item-card__suggest-input" data-suggest-input id="' . e($suggestFieldId) . '" rows="3" maxlength="4000" placeholder="e.g. rewrite title, merge with t3, move to Reference, keep the permissions detail…">' . e($suggestion) . '</textarea>';
             echo '</div>';
             echo '</div>';
@@ -1027,7 +1387,12 @@ function render_item_cards(array $items, string $bucket, string $emptyLabel, arr
 
 $showEmpty = !$folderExists;
 $snapshotMissing = $snapshotQueryId !== '' && $viewingSnapshot === null;
-$snapshotList = list_snapshots();
+$snapshotList = array_values(array_filter(
+    list_snapshots(),
+    static function (array $snap) use ($liveFolder): bool {
+        return $liveFolder !== '' && (string) ($snap['sourceFolder'] ?? '') === $liveFolder;
+    }
+));
 $isSnapshotView = $viewingSnapshot !== null;
 ?>
 <!DOCTYPE html>
@@ -1060,17 +1425,35 @@ $isSnapshotView = $viewingSnapshot !== null;
             <div class="app-header__cluster" data-phase1-history>
                 <div class="app-header__segment" role="group" aria-label="Undo and redo">
                     <button type="button" class="app-header__segment-btn" data-history-undo disabled title="Undo (⌘Z)">Undo</button>
+                    <button type="button" class="app-header__segment-btn app-header__segment-btn--caret" data-undo-menu-toggle aria-expanded="false" aria-haspopup="true" aria-label="Previous undos" title="Previous undos">
+                        <svg class="app-header__chevron" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    </button>
                     <button type="button" class="app-header__segment-btn" data-history-redo disabled title="Redo (⇧⌘Z)">Redo</button>
                 </div>
-                <button type="button" class="app-header__btn app-header__btn--primary" data-history-save title="Save suggestions and note boundaries (⌘S)">Save</button>
-                <button type="button" class="app-header__btn app-header__btn--menu" data-history-toggle aria-expanded="false" aria-haspopup="true" title="Jump back to an earlier suggestion or note boundary">
-                    History
-                    <svg class="app-header__chevron" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                </button>
-                <div class="app-header__history-panel" data-history-panel hidden>
-                    <div class="app-header__history-head">History</div>
-                    <ol class="app-header__history-list" data-history-list></ol>
+                <div class="undo-menu" data-undo-menu hidden>
+                    <div class="undo-menu__scroll">
+                        <p class="undo-menu__empty" data-undo-menu-empty>No undos this session.</p>
+                        <ol class="undo-menu__list" data-undo-menu-list></ol>
+                    </div>
+                    <button type="button" class="undo-menu__more" data-undo-more>Undo More</button>
                 </div>
+                <div class="undo-modal" data-undo-modal hidden>
+                    <div class="undo-modal__backdrop" data-undo-modal-close></div>
+                    <div class="undo-modal__dialog" role="dialog" aria-modal="true" aria-labelledby="undo-modal-title">
+                        <div class="undo-modal__head">
+                            <h2 id="undo-modal-title">Previous undos</h2>
+                            <button type="button" class="undo-modal__close" data-undo-modal-close>Close</button>
+                        </div>
+                        <p class="undo-modal__empty" data-undo-modal-empty>No previous undos yet.</p>
+                        <ol class="undo-modal__list" data-undo-modal-list></ol>
+                        <nav class="undo-modal__pager" data-undo-modal-pager hidden aria-label="Undo pages">
+                            <button type="button" data-undo-modal-prev>Previous</button>
+                            <span data-undo-modal-status></span>
+                            <button type="button" data-undo-modal-next>Next</button>
+                        </nav>
+                    </div>
+                </div>
+                <button type="button" class="app-header__btn app-header__btn--primary" data-history-save title="Save suggestions and note boundaries (⌘S)">Save</button>
             </div>
             <span class="app-header__sep" aria-hidden="true"></span>
         <?php endif; ?>
@@ -1112,18 +1495,18 @@ $isSnapshotView = $viewingSnapshot !== null;
             </div>
         </div>
         <div class="app-header__scope-nest">
-        <?php if (!$isSnapshotView && !$isPhasePreview && $liveFolder !== '' && $livePhase === 3 && is_file(input_dir($liveFolder) . '/phase2.json')): ?>
+        <?php if (!$isSnapshotView && !$isPhasePreview && $liveFolder !== '' && $livePhase === 3 && is_file(artifact_path(input_dir($liveFolder), 'phase2.json'))): ?>
             <button type="button" class="app-header__btn" data-save-snapshot title="Save Phase 3 as a named snapshot">
                 Save snapshot as
             </button>
         <?php endif; ?>
         <div class="app-header__snapshots" data-snapshots-menu>
             <button type="button"
-                    class="app-header__btn app-header__btn--menu"
+                    class="app-header__btn app-header__btn--menu<?= $snapshotList === [] ? ' is-empty' : '' ?>"
                     data-snapshots-toggle
                     aria-expanded="false"
                     aria-haspopup="true"
-                    title="Open a saved snapshot">
+                    title="<?= $snapshotList === [] ? 'No snapshots for this project yet' : 'Open a saved snapshot' ?>">
                 Snapshots
                 <?php if ($snapshotList !== []): ?><span class="app-header__count"><?= count($snapshotList) ?></span><?php endif; ?>
                 <svg class="app-header__chevron" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -1131,17 +1514,28 @@ $isSnapshotView = $viewingSnapshot !== null;
             <div class="app-header__snapshots-panel" data-snapshots-panel hidden>
                 <div class="app-header__snapshots-head">
                     <span>Saved snapshots</span>
-                    <?php if ($snapshotList !== []): ?>
-                        <button type="button" class="app-header__snapshot-manage" data-snapshots-manage aria-pressed="false" title="Show rename and delete controls">
+                    <span class="app-header__snapshots-tools">
+                        <button type="button" class="app-header__snapshot-about" data-snapshots-about aria-expanded="false" aria-controls="snapshots-about" title="What snapshots are for">
+                            <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+                                <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/>
+                                <path d="M9.5 9.2a2.5 2.5 0 1 1 3.4 2.3c-.8.4-1.4 1-1.4 1.9V14.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                                <circle cx="12" cy="17.2" r="0.9" fill="currentColor"/>
+                            </svg>
+                            <span>What is this</span>
+                        </button>
+                        <button type="button" class="app-header__snapshot-manage" data-snapshots-manage aria-pressed="false" title="<?= $snapshotList === [] ? 'No snapshots to manage' : 'Show rename and delete controls' ?>"<?= $snapshotList === [] ? ' disabled' : '' ?>>
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                                 <path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>
                             </svg>
                             <span data-snapshots-manage-label>Manage</span>
                         </button>
-                    <?php endif; ?>
+                    </span>
                 </div>
+                <p id="snapshots-about" class="app-header__snapshots-about" data-snapshots-about-text hidden>
+                    This is for the final phase. In Phase 3 you can take a snapshot of the finished notes and open that copy later. Your live phase stays where it is.
+                </p>
                 <?php if ($snapshotList === []): ?>
-                    <p class="app-header__snapshots-empty muted">No snapshots yet. Save one from Phase 3.</p>
+                    <p class="app-header__snapshots-empty muted">No snapshots for this project yet. Save one from Phase 3.</p>
                 <?php else: ?>
                     <ul class="app-header__snapshots-list">
                         <?php foreach ($snapshotList as $snap): ?>
@@ -1256,6 +1650,7 @@ $isSnapshotView = $viewingSnapshot !== null;
             </li>
             <li>
                 Or skip the files. In Evernote, open the note, choose Share, set <strong>Anyone with the link can view</strong>, and copy the link. In UpNote, open the note, choose Share, then <strong>Copy Link</strong> (or <strong>Share Link</strong> on a phone). Paste that public https URL in the skill chat. The skill saves the note and downloads its images into <code>attachments/</code> inside the inputs folder.
+                To load many UpNote notes at once, export them. The folder is named like <code>UpNote_2026-11-10_18-17-09</code> (one <code>.html</code> file per note, images in <code>Files</code>). Give that folder’s path to the skill. It writes one markdown note per file and copies the images into <code>attachments/</code>.
             </li>
             <li>
                 In Cursor or Claude Code, run the skill at
@@ -1321,33 +1716,51 @@ $isSnapshotView = $viewingSnapshot !== null;
         <div class="banner__phase">
             <?php render_phase_carousel((int) $livePhase, (int) $phase, $isPhasePreview); ?>
         </div>
+        <p class="banner__prompt">Write a suggestion on a line, a note, or a <strong>Suggest</strong> button, then say <strong>process the suggestions</strong> in chat. The skill rewrites what you suggested. You can do that during Phase 1.</p>
+        <?php phase_guide_open(['AI Suggest', 'distinct notes', 'related notes', 'blocked URLs', 'flagged shorthand']); ?>
         <p>
+            Use <?= phase_glance('AI Suggest') ?> to rewrite notes with poor grammar, unclear wording, or content that needs clarification.
+            Click a line, a note block, or any <strong>Suggest</strong> button.
+            When those notes are in, return to Cursor or Claude Code and say <strong>process the suggestions</strong>.
+            The skill rewrites what you suggested and stays in Phase 1. Refresh this page to see it.
             Uncertain symbols and shorthand are highlighted. YouTube, fetched links, and pictures the skill could read show a green added descriptor.
-            Blocked URLs open a paste panel — visit the page in your browser, describe what you need, and paste relevant text.
+            <?= phase_glance('Blocked URLs') ?> open a paste panel — visit the page in your browser, describe what you need, and paste relevant text.
             A photo linked with markdown or Obsidian syntax shows in the note. Its reading sits on the green line above it. If the picture could not be read, that line says so. Click the photo for a larger view you can enlarge.
-            Reload this page after the skill updates <code>phase1.json</code>.
+            Reload this page after the skill updates <code>artifacts/phase1.json</code>.
         </p>
         <ul>
             <li>
-                Distinct notes are numbered in the file. A divider line
+                <?= phase_glance('Distinct notes') ?> are numbered in the file. A divider line
                 (<code>--</code>, <code>---</code>, <code>&lt;hr&gt;</code>, <code>***</code>,
                 or two blank lines in a row)
                 starts a candidate note. One blank line does not. The skill decides whether that divider is a new idea
                 or only a section of the same article. Files with no divider are split on blank lines.
                 The map on the right is the whole file.
-                If a boundary is wrong, use <strong>Split</strong> inside a note or <strong>Merge up</strong> / <strong>Merge down</strong> on the note header.
+                If a boundary is wrong, use <strong>Split</strong> inside a note or <strong>Merge</strong> on the note header, then choose up or down.
+                When one file holds several notes, <strong>Each note as its own file</strong> puts every note in the sidebar.
+                Double-click a file name to rename it. Drag a file onto another file to merge them.
+                <strong>Rearrange</strong> moves a note up or down, or drag that button onto the map. Drop a note on a file to move it there.
                 <strong>Delete</strong> removes that idea from every phase. The original note file stays. Undo on this page brings it back; after a reload, use <strong>Restore</strong> under Deleted.
                 Drag the top edge of a note, except the first one, or the bottom edge, except the last.
                 When you let go: if you dragged back into the note, choose to split those lines into a new idea or let the neighbor take them; if you dragged into the neighbor, take those lines into this note.
                 Colors update on their own, and two notes in a row never share a color.
             </li>
             <li>
-                Click the colored edge of a note to leave a suggestion for that whole idea.
-                Click a line to leave a suggestion for that line’s text.
-                Both save to <code>phase1-suggestions.md</code> and are read when you start Phase 2.
+                Click a line, a note block, or any <strong>Suggest</strong> button to ask for that rewrite.
+                The colored edge of a note block is the whole idea; a clicked line is that line’s text.
+                These save to <code>artifacts/phase1-suggestions.md</code>.
+                They are applied when you say <strong>process the suggestions</strong> in chat.
+                That rewrites what you suggested and stays in Phase 1. Refresh to see it.
+                A note that only says how to group the idea (one article, task or reference) is kept for Phase 2.
             </li>
             <li>
-                For flagged shorthand: explain it in Cursor / Claude Code, <em>or</em> add an in-app <strong>Suggest</strong> note.
+                <?= phase_glance('Related notes') ?> the skill connected show in a preview at the bottom right.
+                Switch left or right, or open a note for the full version and close it when you are done.
+                From the preview or the full note, merge that note into its parent, or merge the parent into it.
+                Merging asks whether those lines go at the top or the bottom.
+            </li>
+            <li>
+                For <?= phase_glance('flagged shorthand') ?>: explain it in Cursor / Claude Code, <em>or</em> add an in-app <strong>Suggest</strong> note.
                 One Suggest for a shorthand covers every other flag of that same shorthand (they share the same comment).
             </li>
             <li>
@@ -1362,21 +1775,33 @@ $isSnapshotView = $viewingSnapshot !== null;
             <li>Or say Phase 1 looks good and ask to start Phase 2.</li>
         </ul>
         <?php render_why_not_automatic(); ?>
+        <?php phase_guide_close(); ?>
     </aside>
 
-    <div class="layout" data-phase1-root>
+    <div class="layout" data-phase1-root<?= !$isPhasePreview ? ' data-phase1-file-ops="1"' : '' ?>>
         <?php
         $phase1Thoughts = [];
         $phase1ThoughtMode = 'blanks';
         ?>
         <nav class="file-nav" aria-label="Note files">
             <h2>Files</h2>
+            <?php if ($noteFiles !== []): ?>
+                <form class="file-nav__search" role="search" data-note-search-form>
+                    <input type="search" data-note-search placeholder="Search files and notes" aria-label="Search files and notes" autocomplete="off" spellcheck="false">
+                    <button type="button" data-note-search-clear hidden aria-label="Clear search">×</button>
+                </form>
+                <p class="file-nav__search-status" data-note-search-status hidden></p>
+            <?php endif; ?>
+            <?php if (!$isPhasePreview && $noteFiles !== []): ?>
+                <p class="file-nav__hint">Double-click a name to rename it, or right-click the file and choose Rename. Right-click also merges it into another file, chooses Rearrange to drag files into order, or deletes it.</p>
+            <?php endif; ?>
             <?php if ($noteFiles === []): ?>
                 <p class="muted">No <code>.md</code> / <code>.txt</code> notes in this folder yet.</p>
             <?php else:
                 $fileNavStats = phase1_file_nav_stats($phase1, $noteFiles, $phase1Suggestions);
                 ?>
                 <div class="file-nav__cols" role="row">
+                    <span class="file-nav__col-status" role="columnheader" aria-label="Status"></span>
                     <span class="file-nav__col-file" role="columnheader">Name</span>
                     <div class="file-nav__col-help file-nav__col-help--attention" data-section-info role="columnheader">
                         <button
@@ -1409,7 +1834,8 @@ $isSnapshotView = $viewingSnapshot !== null;
                         </div>
                     </div>
                 </div>
-                <ul class="file-nav__list">
+                <ul class="file-nav__list" data-file-nav-scroll>
+                    <li class="file-nav__none" data-note-search-empty hidden>No files match these words.</li>
                     <?php foreach ($noteFiles as $name):
                         $stats = $fileNavStats[$name] ?? [
                             'uncertain' => 0,
@@ -1436,29 +1862,34 @@ $isSnapshotView = $viewingSnapshot !== null;
                             : 'No added enrichments';
                         ?>
                         <li>
-                            <a href="?file=<?= e(rawurlencode($name)) ?><?= $isPhasePreview ? '&amp;preview=' . (int) $phase : '' ?>" class="file-nav__row<?= $name === $activeFile ? ' is-active' : '' ?><?= $attention > 0 ? ' has-attention' : '' ?>" data-file-nav="<?= e($name) ?>">
-                                <span class="file-nav__name"><?= e($name) ?></span>
-                                <span
-                                    class="file-nav__badge file-nav__badge--attention<?= $attention > 0 ? ' is-on' : '' ?>"
-                                    data-file-attention
-                                    title="<?= e($attentionLabel) ?>"
-                                    aria-label="<?= e($attentionLabel) ?>"
-                                ><?= $attention > 0 ? (int) $attention : '' ?></span>
-                                <span
-                                    class="file-nav__badge file-nav__badge--added<?= $added > 0 ? ' is-on' : '' ?>"
-                                    title="<?= e($addedLabel) ?>"
-                                    aria-label="<?= e($addedLabel) ?>"
-                                ><?= $added > 0 ? (int) $added : '' ?></span>
-                            </a>
+                            <div class="file-nav__row<?= $name === $activeFile ? ' is-active' : '' ?><?= $attention > 0 ? ' has-attention' : '' ?>" data-file-nav="<?= e($name) ?>"<?= !$isPhasePreview ? ' draggable="true"' : '' ?>>
+                                <?php render_file_status_button(); ?>
+                                <a href="?file=<?= e(rawurlencode($name)) ?><?= $isPhasePreview ? '&amp;preview=' . (int) $phase : '' ?>" class="file-nav__open">
+                                    <span class="file-nav__name" title="<?= !$isPhasePreview ? 'Double-click to rename' : e($name) ?>"><?= e($name) ?></span>
+                                    <span
+                                        class="file-nav__badge file-nav__badge--attention<?= $attention > 0 ? ' is-on' : '' ?>"
+                                        data-file-attention
+                                        title="<?= e($attentionLabel) ?>"
+                                        aria-label="<?= e($attentionLabel) ?>"
+                                    ><?= $attention > 0 ? (int) $attention : '' ?></span>
+                                    <span
+                                        class="file-nav__badge file-nav__badge--added<?= $added > 0 ? ' is-on' : '' ?>"
+                                        title="<?= e($addedLabel) ?>"
+                                        aria-label="<?= e($addedLabel) ?>"
+                                    ><?= $added > 0 ? (int) $added : '' ?></span>
+                                </a>
+                            </div>
                         </li>
                     <?php endforeach; ?>
                 </ul>
+                <?php render_file_status_boot(); ?>
+                <?php if (!$isPhasePreview) render_file_order_boot(); ?>
             <?php endif; ?>
         </nav>
 
         <main class="main">
             <?php if ($activeFile === ''): ?>
-                <p class="muted">Add note files, then re-run the skill to generate <code>phase1.json</code>.</p>
+                <p class="muted">Add note files, then re-run the skill to generate <code>artifacts/phase1.json</code>.</p>
             <?php else: ?>
                 <?php
                 $lines = array_values(lines_for_file($dir, $activeFile, $phase1));
@@ -1493,12 +1924,34 @@ $isSnapshotView = $viewingSnapshot !== null;
                     $thoughtSummary .= ' Deleted ideas stay out of every phase.';
                 }
                 ?>
-                <h1 class="panel-title" id="p1-file"><?= e($activeFile) ?></h1>
+                <div class="panel-title-row">
+                    <h1 class="panel-title" id="p1-file"><?= e($activeFile) ?></h1>
+                    <?php if ($thoughtCount > 0): ?>
+                        <div class="file-copy" data-file-copy>
+                            <button type="button" class="file-copy__main" data-file-copy-all title="Copy all note regions" aria-label="Copy all note regions">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                                <span class="file-copy__status">Copy</span>
+                            </button>
+                            <button type="button" class="file-copy__chevron" data-file-copy-toggle aria-expanded="false" aria-haspopup="dialog" aria-controls="file-copy-menu" title="Select note regions" aria-label="Select note regions">
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+                            </button>
+                            <div class="file-copy__menu" id="file-copy-menu" data-file-copy-menu role="dialog" aria-label="Select note regions" hidden></div>
+                        </div>
+                    <?php endif; ?>
+                </div>
                 <p class="thought-summary" data-thought-summary data-thought-mode="<?= e($phase1ThoughtMode) ?>" data-thought-edited="<?= $regionEdited ? '1' : '0' ?>" data-thought-deleted="<?= (int) $deletedIdeaCount ?>"><?= e($thoughtSummary) ?> The map is this whole file.</p>
-                <p class="thought-hint">Click the colored edge to suggest a change for that whole idea. Click a line to suggest a change for that line’s text. Both are saved for the next phase.</p>
+                <?php if (!$isPhasePreview && $thoughtCount > 1): ?>
+                    <p class="file-ops-bar">
+                        <button type="button" class="thought__action" data-phase1-split-file>Each note as its own file</button>
+                        <span class="file-ops-status" data-file-ops-status role="status"></span>
+                    </p>
+                <?php else: ?>
+                    <p class="file-ops-status" data-file-ops-status role="status" hidden></p>
+                <?php endif; ?>
+                <p class="thought-hint">Use AI Suggest to rewrite notes with poor grammar, unclear wording, or content that needs clarification. Click a line, a note block, or any Suggest button. Then say <strong>process the suggestions</strong> in chat. The skill rewrites what you suggested.<?php if (!$isPhasePreview && $thoughtCount > 1): ?> <strong>Rearrange</strong> moves a note up or down, or drag that button onto the map. Drop a note on a file in the sidebar to move it.<?php endif; ?></p>
                 <?php if ($phase1 === null): ?>
                     <p class="muted">
-                        Showing raw lines — <code>phase1.json</code> is not present yet.
+                        Showing raw lines — <code>artifacts/phase1.json</code> is not present yet.
                         Return to Cursor / Claude Code and run Phase 1 of the skill.
                     </p>
                 <?php endif; ?>
@@ -1507,6 +1960,16 @@ $isSnapshotView = $viewingSnapshot !== null;
                         '</',
                         '<\/',
                         (string) json_encode($phase1Suggestions, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)
+                    )
+                ?></script>
+                <script type="application/json" id="phase1-links-data"><?=
+                    str_replace(
+                        '</',
+                        '<\/',
+                        (string) json_encode(
+                            phase1_links_payload($dir, $noteFiles, $phase1, $phase1Regions),
+                            JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+                        )
                     )
                 ?></script>
                 <div class="line-view" data-phase1-lines data-phase1-file="<?= e($activeFile) ?>" data-phase1-deletes="<?= e((string) json_encode(array_values($regionOverrides['deletes'] ?? []), JSON_UNESCAPED_UNICODE)) ?>">
@@ -1555,7 +2018,7 @@ $isSnapshotView = $viewingSnapshot !== null;
                                 $hasIdeaSuggestion = trim((string) ($phase1Suggestions['ideas'][$ideaKey] ?? '')) !== '';
                                 echo '<section class="thought' . ($hasIdeaSuggestion ? ' has-idea-suggestion' : '') . '" data-thought="' . (int) $thought['id'] . '" data-idea-key="' . e($ideaKey) . '" id="thought-' . (int) $thought['id'] . '" style="--thought-hue: ' . (int) $thought['hue'] . '">';
                                 echo '<button type="button" class="thought__edge" data-idea-suggest aria-label="Suggestion for this whole idea" title="Suggestion for this whole idea"></button>';
-                                echo '<header class="thought__head">';
+                                echo '<header class="thought__head"' . (!$isPhasePreview && $thoughtCount > 1 ? ' data-thought-drag draggable="true" title="Drag to rearrange this note, or drop it on a file"' : '') . '>';
                                 echo '<span class="thought__index">Note ' . (int) $thought['id'] . '</span>';
                                 echo '<span class="thought__range">' . e($rangeLabel) . '</span>';
                                 if ((string) $thought['preview'] !== '') {
@@ -1564,10 +2027,28 @@ $isSnapshotView = $viewingSnapshot !== null;
                                     echo '<span class="thought__preview"></span>';
                                 }
                                 echo '<div class="thought__actions">';
-                                echo '<button type="button" class="thought__action" data-thought-split>Split</button>';
-                                echo '<button type="button" class="thought__action" data-thought-merge="prev">Merge up</button>';
-                                echo '<button type="button" class="thought__action" data-thought-merge="next">Merge down</button>';
-                                echo '<button type="button" class="thought__action thought__action--danger" data-thought-delete>Delete</button>';
+                                if (!$isPhasePreview && $thoughtCount > 1) {
+                                    echo '<button type="button" class="thought__action" data-thought-file>' . ui_icon('own') . '<span class="ui-icon-label">Own file</span></button>';
+                                }
+                                echo '<button type="button" class="thought__action" data-thought-split>' . ui_icon('split') . '<span class="ui-icon-label">Split</span></button>';
+                                $mergeFirst = (int) $thought['id'] === 1;
+                                $mergeLast = (int) $thought['id'] === $thoughtCount;
+                                echo '<div class="thought-merge" data-thought-merge-menu>';
+                                echo '<button type="button" class="thought__action thought-merge__toggle" data-thought-merge-toggle aria-expanded="false" aria-haspopup="menu"' . ($mergeFirst && $mergeLast ? ' disabled' : '') . '>' . ui_icon('merge') . '<span class="ui-icon-label">Merge</span></button>';
+                                echo '<div class="thought-merge__menu" data-thought-merge-panel role="menu" hidden>';
+                                echo '<button type="button" class="thought-merge__item" role="menuitem" data-thought-merge="prev"' . ($mergeFirst ? ' disabled' : '') . '><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Merge up</button>';
+                                echo '<button type="button" class="thought-merge__item" role="menuitem" data-thought-merge="next"' . ($mergeLast ? ' disabled' : '') . '><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Merge down</button>';
+                                echo '</div></div>';
+                                if (!$isPhasePreview && $thoughtCount > 1) {
+                                    echo '<div class="thought-merge" data-thought-rearrange-menu>';
+                                    echo '<button type="button" class="thought__action" data-thought-rearrange draggable="true" aria-expanded="false" aria-haspopup="menu" title="Move this note up or down, or drag it onto the map">' . ui_icon('reorder') . '<span class="ui-icon-label">Rearrange</span></button>';
+                                    echo '<div class="thought-merge__menu" data-thought-rearrange-panel role="menu" hidden>';
+                                    echo '<button type="button" class="thought-merge__item" role="menuitem" data-thought-reorder="prev"' . ($mergeFirst ? ' disabled' : '') . '><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Move up</button>';
+                                    echo '<button type="button" class="thought-merge__item" role="menuitem" data-thought-reorder="next"' . ($mergeLast ? ' disabled' : '') . '><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Move down</button>';
+                                    echo '<p class="thought-merge__hint">Or drag this button onto the map</p>';
+                                    echo '</div></div>';
+                                }
+                                echo '<button type="button" class="thought__action thought__action--danger" data-thought-delete>' . ui_icon('trash') . '<span class="ui-icon-label">Delete</span></button>';
                                 echo '</div>';
                                 echo '</header>';
                             }
@@ -1593,7 +2074,7 @@ $isSnapshotView = $viewingSnapshot !== null;
                                                 <span>Suggest</span>
                                             </button>
                                             <div class="phase1-suggest__panel" data-phase1-suggest-panel hidden>
-                                                <label class="phase1-suggest__caption" for="<?= e($enrichmentFieldId) ?>">Tell the AI how to change this enrichment</label>
+                                                <label class="phase1-suggest__caption" for="<?= e($enrichmentFieldId) ?>">Tell the AI how to change this enrichment. Then say process the suggestions in chat.</label>
                                                 <textarea
                                                     class="phase1-suggest__input"
                                                     id="<?= e($enrichmentFieldId) ?>"
@@ -1630,7 +2111,7 @@ $isSnapshotView = $viewingSnapshot !== null;
                                                 <span>Suggest</span>
                                             </button>
                                             <div class="phase1-suggest__panel" data-phase1-suggest-panel hidden>
-                                                <label class="phase1-suggest__caption" for="<?= e($enrichmentFieldId) ?>-link">Tell the AI how to change this enrichment</label>
+                                                <label class="phase1-suggest__caption" for="<?= e($enrichmentFieldId) ?>-link">Tell the AI how to change this enrichment. Then say process the suggestions in chat.</label>
                                                 <textarea
                                                     class="phase1-suggest__input"
                                                     id="<?= e($enrichmentFieldId) ?>-link"
@@ -1663,7 +2144,7 @@ $isSnapshotView = $viewingSnapshot !== null;
                                                 <span>Suggest</span>
                                             </button>
                                             <div class="phase1-suggest__panel" data-phase1-suggest-panel hidden>
-                                                <label class="phase1-suggest__caption" for="<?= e($enrichmentFieldId) ?>-image">Tell the AI how to change this image reading</label>
+                                                <label class="phase1-suggest__caption" for="<?= e($enrichmentFieldId) ?>-image">Tell the AI how to change this image reading. Then say process the suggestions in chat.</label>
                                                 <textarea
                                                     class="phase1-suggest__input"
                                                     id="<?= e($enrichmentFieldId) ?>-image"
@@ -1688,7 +2169,18 @@ $isSnapshotView = $viewingSnapshot !== null;
                                 </div>
                             </div>
                         <?php endif; ?>
-                        <div class="line<?= $hasUncertain ? ' line--uncertain' : '' ?><?= $hasLineSuggestion ? ' has-line-suggestion' : '' ?>" id="<?= e(phase1_anchor('line', $activeFile, $n)) ?>" data-line-suggest data-line-key="<?= e($lineKey) ?>" title="Suggestion for this line">
+                        <?php
+                        $rewrite = trim((string) ($line['rewrite'] ?? ''));
+                        if ($rewrite !== ''):
+                            ?>
+                            <div class="line line--rewrite" id="<?= e(phase1_anchor('rewrite', $activeFile, $n)) ?>" title="Rewritten from your suggestion">
+                                <div class="line__n">new</div>
+                                <div class="line__body">
+                                    <div class="line__text"><?= linkify_note($rewrite) ?></div>
+                                </div>
+                            </div>
+                        <?php endif; ?>
+                        <div class="line<?= $hasUncertain ? ' line--uncertain' : '' ?><?= $hasLineSuggestion ? ' has-line-suggestion' : '' ?>" id="<?= e(phase1_anchor('line', $activeFile, $n)) ?>" data-line-suggest data-line-key="<?= e($lineKey) ?>" data-raw="<?= e($text) ?>" title="Suggestion for this line">
                             <div class="line__n"><?= $n > 0 ? (int) $n : '' ?></div>
                             <div class="line__body">
                                 <div class="line__text"><?= linkify_note($text) ?></div>
@@ -1720,7 +2212,7 @@ $isSnapshotView = $viewingSnapshot !== null;
                                                     <span>Suggest</span>
                                                 </button>
                                                 <div class="phase1-suggest__panel" data-phase1-suggest-panel hidden>
-                                                    <label class="phase1-suggest__caption" for="<?= e($fieldId) ?>">One note covers every <code><?= e($tokenKey) ?></code> flag</label>
+                                                    <label class="phase1-suggest__caption" for="<?= e($fieldId) ?>">One note covers every <code><?= e($tokenKey) ?></code> flag. Say process the suggestions in chat to apply it.</label>
                                                     <textarea
                                                         class="phase1-suggest__input"
                                                         id="<?= e($fieldId) ?>"
@@ -1792,7 +2284,7 @@ $isSnapshotView = $viewingSnapshot !== null;
                                 ><?= e($userPaste) ?></textarea>
                                 <div class="url-block__footer">
                                     <button type="button" class="url-block__save" data-url-save>Save paste</button>
-                                    <span class="url-block__saved muted" data-url-saved hidden>Saved to phase1.json</span>
+                                    <span class="url-block__saved muted" data-url-saved hidden>Saved to artifacts/phase1.json</span>
                                 </div>
                             </div>
                         <?php endif; ?>
@@ -1832,7 +2324,7 @@ $isSnapshotView = $viewingSnapshot !== null;
         </main>
         <?php if ($phase1Thoughts !== []): ?>
             <aside class="minimap" data-phase1-minimap aria-label="Map of every note in this file">
-                <div class="minimap__title">
+                <div class="minimap__title" title="<?= $isPhasePreview ? '' : 'Drag a band to rearrange notes. Click a band to jump to it.' ?>">
                     Map
                     <span><?= count($phase1Thoughts) ?></span>
                 </div>
@@ -1911,10 +2403,11 @@ $isSnapshotView = $viewingSnapshot !== null;
         <div class="banner__phase">
             <?php render_phase_carousel((int) $livePhase, (int) $phase, $isPhasePreview); ?>
         </div>
+        <?php phase_guide_open(['filter by tag', 'copy', 'notebook']); ?>
         <p>
-            Filter by tag and copy the finished notes into your own app.
+            <?= phase_glance('Filter by tag') ?> and <?= phase_glance('copy') ?> the finished notes into your own app.
             Suggest and green-check are off.
-            Use <strong>Panels</strong> to filter and Copy, or switch to <strong>Notebook</strong> for an UpNote-style sidebar of filter groups → notebooks.
+            Use <strong>Panels</strong> to filter and Copy, or switch to <?= phase_glance('Notebook') ?> for an UpNote-style sidebar of filter groups → notebooks.
             You can still tweak tags, move items, rearrange, and <strong>Delete</strong> an idea. Use the hamburger for original notes with per-line accounting. To bring a deleted idea back, open Phase 1 and choose <strong>Restore</strong>.
             <strong>Save snapshot as</strong> stores this Phase 3 under <code>snapshots/</code> so you can reopen it anytime without changing your live phase.
         </p>
@@ -1922,6 +2415,7 @@ $isSnapshotView = $viewingSnapshot !== null;
             <li>Filter + Copy (Panels) or open a notebook and Copy compiled notes — paste into your own notes app.</li>
             <li>Tag, move, and delete edits still save. Return to chat only to refine tags if needed. Open Phase 1 and choose <strong>Restore</strong> to bring a deleted idea back.</li>
         </ul>
+        <?php phase_guide_close(); ?>
     </aside>
     <?php else: ?>
     <aside class="banner<?= $isPhasePreview ? ' banner--preview' : '' ?>">
@@ -1929,17 +2423,20 @@ $isSnapshotView = $viewingSnapshot !== null;
         <div class="banner__phase">
             <?php render_phase_carousel((int) $livePhase, (int) $phase, $isPhasePreview); ?>
         </div>
+        <p class="banner__prompt">Write a suggestion on a card or a section <strong>Suggest</strong> button, then say <strong>process the suggestions</strong> in chat. The skill rewrites what you suggested. You can do that during Phase 2.</p>
+        <?php phase_guide_open(['task or not', 'drop lines', 'tags']); ?>
         <p>
-            Review whether the AI classified each note correctly as a task or not:
+            Review whether the AI classified each note correctly as a <?= phase_glance('task or not') ?>:
             open <strong>Suggest</strong> and write e.g. “not a task — make this Reference” or “this should be a task”.
             You can also move the card between Scattered / Reference / Articles, or <strong>Delete</strong> an idea so it stays out of every phase. Open Phase 1 and choose <strong>Restore</strong> to bring one back.
         </p>
         <p>
-            Also check that it did not drop lines unnecessarily, and that each card reads the way you meant.
+            Also check that it did not <?= phase_glance('drop lines') ?> unnecessarily, and that each card reads the way you meant.
             Each card opens with a heading and a sentence that says what the idea is. Your original lines follow.
-            Want a note changed (different title, that opening sentence, keep a detail, merge, wrong bucket)? Open <strong>Suggest</strong> on that card — or on a section header for whole-panel feedback (tagging, heading style, ordering) — and write what should change. Saved to <code>phase2-suggestions.md</code> for the next AI pass.
-            Green-check items as you review them (saved into <code>phase2.json</code>).
-            Tags are already on each card and in the Filter bar. Add, remove, or rename one on the right if it is wrong.
+            Want a note changed (different title, that opening sentence, keep a detail, merge, wrong bucket)? Open <strong>Suggest</strong> on that card — or on a section header for whole-panel feedback (tagging, heading style, ordering) — and write what should change. Saved to <code>artifacts/phase2-suggestions.md</code>.
+            Then say <strong>process the suggestions</strong> in chat. The skill rewrites what you suggested and stays in Phase 2. Refresh to see it.
+            Green-check items as you review them (saved into <code>artifacts/phase2.json</code>).
+            <?= phase_glance('Tags') ?> are already on each card and in the Filter bar. Add, remove, or rename one on the right if it is wrong.
             When this looks right, Phase 3 turns off Suggest and green-check so you can filter by tag and copy the notes into your own app.
             Review original scattered notes and which lines were dropped by opening
             <span class="banner__menu-icon" aria-hidden="true" title="Menu icon">
@@ -1950,10 +2447,11 @@ $isSnapshotView = $viewingSnapshot !== null;
             at the top right.
         </p>
         <ul>
-            <li>Use <strong>Suggest</strong> when a note should be rewritten or reorganized (including task vs not-a-task); return to chat so the AI can apply it.</li>
-            <li>Panel moves/tags save into <code>phase2.json</code>; Suggest notes save into <code>phase2-suggestions.md</code>.</li>
+            <li>Use <strong>Suggest</strong> when a note should be rewritten or reorganized (including task vs not-a-task). Then say <strong>process the suggestions</strong> in chat. The skill rewrites what you suggested and stays in Phase 2.</li>
+            <li>Panel moves/tags save into <code>artifacts/phase2.json</code>; Suggest notes save into <code>artifacts/phase2-suggestions.md</code>.</li>
         </ul>
         <?php render_why_not_automatic(); ?>
+        <?php phase_guide_close(); ?>
     </aside>
     <?php endif; ?>
 
@@ -1966,7 +2464,7 @@ $isSnapshotView = $viewingSnapshot !== null;
           <?php endif; ?>>
         <?php if ($phase2 === null): ?>
             <p class="muted">
-                <code>phase2.json</code> is missing. Return to Cursor / Claude Code and ask the skill to run Phase 2.
+                <code>artifacts/phase2.json</code> is missing. Return to Cursor / Claude Code and ask the skill to run Phase 2.
             </p>
         <?php else:
             $allTags = collect_organized_tags($visibleOrganized);
@@ -2260,7 +2758,7 @@ $isSnapshotView = $viewingSnapshot !== null;
                     </div>
                     <?php if (!$reviewLocked): ?>
                         <div class="section-block__suggest-panel" data-panel-suggest-panel hidden>
-                            <label class="section-block__suggest-caption" for="<?= e($suggestPanelId) ?>">Tell the AI how to change the <?= e($sectionTitle) ?> section</label>
+                            <label class="section-block__suggest-caption" for="<?= e($suggestPanelId) ?>">Tell the AI how to change the <?= e($sectionTitle) ?> section. Then say process the suggestions in chat.</label>
                             <textarea class="section-block__suggest-input"
                                       data-panel-suggest-input="<?= e($bucketKey) ?>"
                                       id="<?= e($suggestPanelId) ?>"
@@ -2454,7 +2952,7 @@ $isSnapshotView = $viewingSnapshot !== null;
     </div>
 
     <div class="source-modal" data-source-modal hidden>
-        <div class="source-modal__backdrop" data-source-minimize></div>
+        <div class="source-modal__backdrop" data-source-close></div>
         <div class="source-modal__dialog" role="dialog" aria-modal="true" aria-labelledby="source-modal-title">
             <div class="source-modal__header">
                 <h2 id="source-modal-title" data-source-modal-title>Original note</h2>
@@ -2541,8 +3039,8 @@ $isSnapshotView = $viewingSnapshot !== null;
 </div>
 
 <script src="assets/harness-ai.js" defer data-app-id="app/adhd/scattered-notes" data-role="primary" data-input="your scattered notes (text, screenshots, photos) in `inputs/&lt;project&gt;/`" data-folder="<?= e(basename(__DIR__)) ?>" data-app="Scattered Notes" data-theme="dark" data-accent="#6eb5ff"
-        data-mount=".app-header__actions" data-mount-where="append" data-btn-class="app-header__btn"
-        data-ask="<?= e('Put your notes in `inputs/<project>/` (or pick one under Projects) and ask it to run the scattered-notes skill (`.agents/skills/scattered-notes/`). It writes each phase\'s artifacts next to your notes; reload this page to review, then tell it which phase to run next.') ?>"></script>
+        data-position="bc" data-hide-on-scroll data-avoid="[data-source-dock], [data-source-taskbar]"
+        data-ask="<?= e('Put your notes in `inputs/<project>/` (or pick one under Projects) and ask it to run the scattered-notes skill (`.agents/skills/scattered-notes/`). It writes each phase\'s files in artifacts/ inside that inputs folder; reload this page to review, then tell it which phase to run next.') ?>"></script>
 <script src="<?= e(asset_url('assets/app.js')) ?>"></script>
 </body>
 </html>

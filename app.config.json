@@ -1,11 +1,14 @@
 {
-    "inputFolder": "sort-scattered",
+    "inputFolder": "scattered-11-10-26",
     "phase": 1,
     "projects": {
         "sample": {
             "phase": 3
         },
-        "sort-scattered": {
+        "scattered-10-28-26": {
+            "phase": 1
+        },
+        "scattered-11-10-26": {
             "phase": 1
         }
     }

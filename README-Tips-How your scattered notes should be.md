@@ -34,6 +34,8 @@ Put the image in the same `inputs/{name}/` folder as the note. Either syntax wor
 
 If you would rather not place image files yourself, share a public Evernote or UpNote URL instead. In Evernote, set **Anyone with the link can view** and copy the link. In UpNote, use Share → **Copy Link** (or **Share Link** on a phone). The skill downloads the pictures into `attachments/` inside that inputs folder and links them for you.
 
+To bring in many UpNote notes at once, export them. The folder is named like `UpNote_2026-11-10_18-17-09` (one `.html` file per note, images in `Files`). Give that folder’s path to the skill. It converts each note to markdown and copies the images into `attachments/`.
+
 In the app, a photo stays a comfortable size and keeps its shape. Click it to open a larger view and enlarge it.
 
 ## Shorthands and symbols

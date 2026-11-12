@@ -9,6 +9,369 @@
     return Array.prototype.slice.call((root || document).querySelectorAll(sel));
   }
 
+  var UI_ICON_PATHS = {
+    file: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5",
+    own: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5M14 3v5h5M15 15h6M18 12v6",
+    split: "M12 3v18M8 8 5 12l3 4M16 8l3 4-3 4",
+    merge: "M8 7v5a4 4 0 0 0 8 0V7M8 7 5 10M8 7l3 3M16 7l-3 3M16 7l3 3",
+    trash: "M4 7h16M9 7V5h6v2M8 7l1 12h6l1-12",
+    reorder: "M8 7 5 10l3 3M5 10h6M16 17l3-3-3-3M19 14h-6",
+    rename: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z",
+  };
+
+  function uiIcon(name) {
+    var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "ui-icon");
+    svg.setAttribute("width", "12");
+    svg.setAttribute("height", "12");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    var path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", UI_ICON_PATHS[name] || "");
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", "currentColor");
+    path.setAttribute("stroke-width", "2.2");
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("stroke-linejoin", "round");
+    svg.appendChild(path);
+    return svg;
+  }
+
+  function setActionLabel(button, label) {
+    if (!button) return;
+    var text = qs(".ui-icon-label", button);
+    if (text) text.textContent = label;
+    else button.textContent = label;
+  }
+
+  var PHASE_GUIDE_KEY = "scattered-notes:phase-guide";
+
+  function bindPhaseGuide() {
+    var guide = qs("[data-phase-guide]");
+    if (!guide) return;
+    function syncPhaseGuideAction() {
+      var action = qs("[data-phase-guide-action]", guide);
+      if (!action) return;
+      action.textContent = guide.open ? "Collapse" : "Expand";
+    }
+    syncPhaseGuideAction();
+    guide.addEventListener("toggle", function () {
+      syncPhaseGuideAction();
+      try {
+        localStorage.setItem(PHASE_GUIDE_KEY, guide.open ? "open" : "collapsed");
+      } catch (err) {}
+    });
+  }
+
+  bindPhaseGuide();
+
+  var FILE_STATUS_ORDER = ["original", "addressed", "later"];
+  var FILE_STATUS_LABELS = {
+    original: "Original",
+    addressed: "Addressed",
+    later: "Review Later",
+  };
+
+  function fileStatusStorageKey() {
+    return "scattered-notes:file-status:" + (document.body.getAttribute("data-input-folder") || "");
+  }
+
+  function readFileStatusMap() {
+    try {
+      var parsed = JSON.parse(localStorage.getItem(fileStatusStorageKey()) || "{}");
+      if (!parsed || typeof parsed !== "object") return {};
+      return parsed;
+    } catch (err) {
+      return {};
+    }
+  }
+
+  function writeFileStatusMap(map) {
+    try {
+      if (!map || !Object.keys(map).length) {
+        localStorage.removeItem(fileStatusStorageKey());
+        return;
+      }
+      localStorage.setItem(fileStatusStorageKey(), JSON.stringify(map));
+    } catch (err) {}
+  }
+
+  function fileStatusNext(status) {
+    var index = FILE_STATUS_ORDER.indexOf(status);
+    if (index < 0) index = 0;
+    return FILE_STATUS_ORDER[(index + 1) % FILE_STATUS_ORDER.length];
+  }
+
+  function applyFileStatus(button, status) {
+    if (FILE_STATUS_ORDER.indexOf(status) < 0) status = "original";
+    var next = fileStatusNext(status);
+    button.setAttribute("data-status", status);
+    var label = qs("[data-file-status-label]", button);
+    if (label) label.textContent = FILE_STATUS_LABELS[status];
+    button.setAttribute(
+      "aria-label",
+      FILE_STATUS_LABELS[status] + ". Click to set " + FILE_STATUS_LABELS[next] + "."
+    );
+  }
+
+  function bindFileStatuses() {
+    var buttons = qsa("[data-file-status]");
+    if (!buttons.length) return;
+    var saved = readFileStatusMap();
+    buttons.forEach(function (button) {
+      var row = button.closest("[data-file-nav]");
+      var file = row ? row.getAttribute("data-file-nav") || "" : "";
+      var status = saved[file];
+      if (FILE_STATUS_ORDER.indexOf(status) < 0) status = "original";
+      applyFileStatus(button, status);
+      button.addEventListener("click", function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        var current = button.getAttribute("data-status") || "original";
+        var nextStatus = fileStatusNext(current);
+        applyFileStatus(button, nextStatus);
+        var map = readFileStatusMap();
+        if (nextStatus === "original") delete map[file];
+        else map[file] = nextStatus;
+        writeFileStatusMap(map);
+      });
+    });
+  }
+
+  bindFileStatuses();
+
+  function fileNavScrollKey() {
+    return "scattered-notes:file-nav-scroll:" + (document.body.getAttribute("data-input-folder") || "");
+  }
+
+  function readFileNavScroll() {
+    try {
+      var n = parseInt(localStorage.getItem(fileNavScrollKey()) || "0", 10);
+      return isFinite(n) && n > 0 ? n : 0;
+    } catch (err) {
+      return 0;
+    }
+  }
+
+  function bindFileNavScroll() {
+    var list = qs("[data-file-nav-scroll]");
+    if (!list) return;
+    var restoring = true;
+    var userScrolled = false;
+    var timer = null;
+
+    function persistFileNavScroll() {
+      try {
+        if (list.scrollTop <= 0) localStorage.removeItem(fileNavScrollKey());
+        else localStorage.setItem(fileNavScrollKey(), String(Math.round(list.scrollTop)));
+      } catch (err) {}
+    }
+
+    function restoreFileNavScroll() {
+      var saved = readFileNavScroll();
+      if (!saved) return;
+      var max = Math.max(0, list.scrollHeight - list.clientHeight);
+      var next = saved > max ? max : saved;
+      if (Math.abs(list.scrollTop - next) > 1) list.scrollTop = next;
+    }
+
+    restoreFileNavScroll();
+    requestAnimationFrame(function () {
+      restoreFileNavScroll();
+      restoring = false;
+    });
+
+    list.addEventListener("scroll", function () {
+      if (restoring) return;
+      userScrolled = true;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(persistFileNavScroll, 60);
+    }, { passive: true });
+
+    window.addEventListener("pagehide", persistFileNavScroll);
+    window.addEventListener("load", function () {
+      if (!userScrolled) restoreFileNavScroll();
+    });
+  }
+
+  bindFileNavScroll();
+  initNoteSearch();
+
+  function initNoteSearch() {
+    var form = qs("[data-note-search-form]");
+    var input = qs("[data-note-search]");
+    var clearBtn = qs("[data-note-search-clear]");
+    var status = qs("[data-note-search-status]");
+    var empty = qs("[data-note-search-empty]");
+    var list = qs("[data-file-nav-scroll]");
+    if (!form || !input || !list) return;
+    var hitIndex = -1;
+    var fileText = {};
+    var dataEl = qs("#phase1-links-data");
+    if (dataEl) {
+      try {
+        var payload = JSON.parse(dataEl.textContent || "{}");
+        (payload.notes || []).forEach(function (note) {
+          var file = note && note.file ? String(note.file) : "";
+          if (!file) return;
+          if (!fileText[file]) fileText[file] = "";
+          fileText[file] += "\n" + (note.text || "") + "\n" + (note.preview || "");
+        });
+      } catch (err) {}
+    }
+
+    function searchWords(query) {
+      return String(query || "").toLowerCase().trim().split(/\s+/).filter(Boolean);
+    }
+
+    function hasAll(hay, words) {
+      hay = String(hay || "").toLowerCase();
+      for (var i = 0; i < words.length; i++) {
+        if (hay.indexOf(words[i]) === -1) return false;
+      }
+      return true;
+    }
+
+    function hasAny(hay, words) {
+      hay = String(hay || "").toLowerCase();
+      for (var i = 0; i < words.length; i++) {
+        if (hay.indexOf(words[i]) !== -1) return true;
+      }
+      return false;
+    }
+
+    function openFileText() {
+      var doc = qs("[data-phase1-lines]");
+      if (!doc) return "";
+      return qsa(".line__text", doc).map(function (el) {
+        return el.textContent || "";
+      }).join("\n");
+    }
+
+    function fileHaystack(name, activeName) {
+      var body = name === activeName ? openFileText() : (fileText[name] || "");
+      return name + "\n" + body;
+    }
+
+    function lineHits(words) {
+      var hits = [];
+      var doc = qs("[data-phase1-lines]");
+      if (!doc) return hits;
+      qsa(".line", doc).forEach(function (line) {
+        line.classList.remove("is-search-hit", "is-search-current");
+        if (!words.length) return;
+        var bits = qsa(".line__text", line).map(function (el) { return el.textContent || ""; }).join("\n");
+        if (!hasAny(bits, words)) return;
+        line.classList.add("is-search-hit");
+        hits.push(line);
+      });
+      return hits;
+    }
+
+    function jumpHit(step) {
+      var hits = qsa(".line.is-search-hit");
+      if (!hits.length) return;
+      hitIndex = (hitIndex + step + hits.length) % hits.length;
+      hits.forEach(function (line, i) {
+        line.classList.toggle("is-search-current", i === hitIndex);
+      });
+      hits[hitIndex].scrollIntoView({ block: "center" });
+    }
+
+    function writeQuery(query) {
+      var url = new URL(window.location.href);
+      var current = url.searchParams.get("q") || "";
+      if (current !== query) {
+        if (query) url.searchParams.set("q", query);
+        else url.searchParams.delete("q");
+        history.replaceState(null, "", url.pathname + url.search + url.hash);
+      }
+      qsa(".file-nav__open", list).forEach(function (link) {
+        var next = new URL(link.getAttribute("href"), window.location.href);
+        if (query) next.searchParams.set("q", query);
+        else next.searchParams.delete("q");
+        link.setAttribute("href", next.pathname + next.search);
+      });
+    }
+
+    function applySearch(query, jump) {
+      var words = searchWords(query);
+      var active = qs(".file-nav__row.is-active");
+      var activeName = active ? active.getAttribute("data-file-nav") || "" : "";
+      var matched = 0;
+      var activeMatches = true;
+      qsa(":scope > li", list).forEach(function (li) {
+        var row = qs("[data-file-nav]", li);
+        if (!row) return;
+        var name = row.getAttribute("data-file-nav") || "";
+        var ok = !words.length || hasAll(fileHaystack(name, activeName), words);
+        if (name === activeName) activeMatches = ok;
+        var show = ok || (!!words.length && name === activeName);
+        li.classList.toggle("is-search-hidden", !show);
+        if (ok) matched += 1;
+      });
+      var hits = lineHits(words);
+      hitIndex = -1;
+      if (clearBtn) clearBtn.hidden = words.length === 0;
+      if (empty) empty.hidden = words.length === 0 || matched > 0;
+      if (status) {
+        if (!words.length) {
+          status.hidden = true;
+          status.textContent = "";
+        } else {
+          status.hidden = false;
+          var fileLabel = matched === 1 ? "1 file" : matched + " files";
+          var lineLabel = hits.length === 1 ? "1 line in this file" : hits.length + " lines in this file";
+          if (!activeMatches && matched > 0) {
+            status.textContent = matched === 1
+              ? "This file has no match. 1 other file does."
+              : "This file has no match. " + matched + " other files do.";
+          } else if (!activeMatches) {
+            status.textContent = "No files match these words.";
+          } else {
+            status.textContent = fileLabel + " · " + lineLabel;
+          }
+        }
+      }
+      writeQuery(words.join(" "));
+      if (jump && hits.length) jumpHit(1);
+    }
+
+    var initial = "";
+    try {
+      initial = new URL(window.location.href).searchParams.get("q") || "";
+    } catch (err) {}
+    if (initial) input.value = initial;
+    applySearch(input.value, true);
+
+    input.addEventListener("input", function () {
+      applySearch(input.value, false);
+    });
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+    });
+    input.addEventListener("keydown", function (e) {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      jumpHit(e.shiftKey ? -1 : 1);
+    });
+    if (clearBtn) {
+      clearBtn.addEventListener("click", function () {
+        input.value = "";
+        applySearch("", false);
+        input.focus();
+      });
+    }
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      var target = e.target;
+      if (target && target.closest && target.closest("input, textarea, [contenteditable='true']")) return;
+      e.preventDefault();
+      input.focus();
+      input.select();
+    });
+  }
+
   var ideaConfirmOpen = false;
 
   function askUserConfirm(opts) {
@@ -52,6 +415,11 @@
           finish(false);
         };
       });
+      dialog.onclick = function (e) {
+        if (e.target.closest(".snapshot-dialog__card")) return;
+        e.preventDefault();
+        finish(false);
+      };
       if (okBtn) {
         okBtn.onclick = function (e) {
           e.preventDefault();
@@ -66,7 +434,7 @@
 
   function closeHeaderDisclosures(except) {
     [
-      ["[data-history-panel]", "[data-history-toggle]"],
+      ["[data-undo-menu]", "[data-undo-menu-toggle]"],
       ["[data-projects-panel]", "[data-projects-toggle]"],
       ["[data-snapshots-panel]", "[data-snapshots-toggle]"],
     ].forEach(function (pair) {
@@ -81,6 +449,10 @@
       var manageLabel = qs("[data-snapshots-manage-label]");
       if (manageBtn) manageBtn.setAttribute("aria-pressed", "false");
       if (manageLabel) manageLabel.textContent = "Manage";
+      var aboutText = qs("[data-snapshots-about-text]", panel);
+      var aboutBtn = qs("[data-snapshots-about]", panel);
+      if (aboutText) aboutText.hidden = true;
+      if (aboutBtn) aboutBtn.setAttribute("aria-expanded", "false");
     });
   }
 
@@ -178,7 +550,7 @@
 
   if (noteModal) {
     noteModal.addEventListener("click", function (e) {
-      if (e.target.closest("[data-note-modal-close]")) {
+      if (e.target === noteModal || e.target.closest("[data-note-modal-close]")) {
         setNoteModal(false);
         return;
       }
@@ -441,21 +813,33 @@
           );
           return;
         }
-        if (lightbox.hidden) return;
+        if (lightbox.hidden || !lightbox.contains(e.target)) return;
         if (e.target.closest("[data-image-lightbox-close]")) {
           e.preventDefault();
           closeLightbox();
           return;
         }
         var zoomBtn = e.target.closest("[data-image-zoom]");
-        if (!zoomBtn || !lightbox.contains(zoomBtn)) return;
+        if (zoomBtn && lightbox.contains(zoomBtn)) {
+          e.preventDefault();
+          var dir = zoomBtn.getAttribute("data-image-zoom");
+          if (dir === "in") zoom = Math.min(4, Math.round(zoom * 1.25 * 100) / 100);
+          else if (dir === "out") zoom = Math.max(1, Math.round((zoom / 1.25) * 100) / 100);
+          else zoom = 1;
+          if (!baseWidth) baseWidth = fitWidth();
+          applyZoom();
+          return;
+        }
+        if (e.target.closest("[data-image-lightbox-img], .image-lightbox__toolbar")) return;
+        var stage = e.target.closest("[data-image-lightbox-stage]");
+        if (stage && e.target === stage) {
+          var barX = stage.offsetWidth - stage.clientWidth;
+          var barY = stage.offsetHeight - stage.clientHeight;
+          if ((barX > 1 && e.offsetX >= stage.clientWidth) || (barY > 1 && e.offsetY >= stage.clientHeight)) return;
+        }
         e.preventDefault();
-        var dir = zoomBtn.getAttribute("data-image-zoom");
-        if (dir === "in") zoom = Math.min(4, Math.round(zoom * 1.25 * 100) / 100);
-        else if (dir === "out") zoom = Math.max(1, Math.round((zoom / 1.25) * 100) / 100);
-        else zoom = 1;
-        if (!baseWidth) baseWidth = fitWidth();
-        applyZoom();
+        closeLightbox();
+        return;
       },
       true
     );
@@ -654,10 +1038,326 @@
     });
   }
 
+  var fileCopyBusy = false;
+
+  function closeFileCopyMenu() {
+    var menu = qs("[data-file-copy-menu]:not([hidden])");
+    if (!menu) return false;
+    menu.hidden = true;
+    var toggle = qs("[data-file-copy-toggle]");
+    if (toggle) toggle.setAttribute("aria-expanded", "false");
+    return true;
+  }
+
+  function fileCopySections() {
+    var doc = qs("[data-phase1-lines]");
+    if (!doc) return [];
+    return qsa("section.thought", doc).filter(function (section) {
+      return qsa(".thought-row", section).length > 0;
+    });
+  }
+
+  function thoughtPlainText(section) {
+    var parts = [];
+    qsa(".thought-row", section).forEach(function (row) {
+      var line = qs(".line[data-line-suggest]", row);
+      if (!line) return;
+      var raw = line.getAttribute("data-raw");
+      if (raw == null) {
+        var textEl = qs(".line__text", line);
+        raw = textEl ? textEl.textContent || "" : "";
+      }
+      parts.push(raw);
+    });
+    return parts.join("\n").replace(/^\n+|\n+$/g, "");
+  }
+
+  function appendRenderedLine(parent, textEl, images) {
+    function walk(node) {
+      if (node.nodeType === 3) {
+        if (node.nodeValue) parent.appendChild(document.createTextNode(node.nodeValue));
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      if (node.classList && node.classList.contains("note-figure")) {
+        var img = qs("img.note-image", node);
+        var src = img ? img.getAttribute("src") || "" : "";
+        if (!src) return;
+        var copy = document.createElement("img");
+        var alt = img.getAttribute("alt") || "";
+        if (alt && alt !== "Photo") copy.setAttribute("alt", alt);
+        copy.setAttribute("data-copy-src", src);
+        parent.appendChild(copy);
+        images.push(copy);
+        return;
+      }
+      if (node.tagName === "A") {
+        var href = node.getAttribute("href") || "";
+        var anchor = document.createElement("a");
+        if (href) anchor.setAttribute("href", href);
+        anchor.textContent = node.textContent || href;
+        parent.appendChild(anchor);
+        return;
+      }
+      if (node.tagName === "BR") {
+        parent.appendChild(document.createElement("br"));
+        return;
+      }
+      Array.prototype.forEach.call(node.childNodes, walk);
+    }
+    Array.prototype.forEach.call(textEl.childNodes, walk);
+  }
+
+  function thoughtHtmlBlock(section, images) {
+    var block = document.createElement("div");
+    var wrote = false;
+    qsa(".thought-row", section).forEach(function (row) {
+      var textEl = qs(".line[data-line-suggest] .line__text", row);
+      if (!textEl) return;
+      var mark = block.childNodes.length;
+      if (wrote) block.appendChild(document.createElement("br"));
+      appendRenderedLine(block, textEl, images);
+      if (block.childNodes.length === mark || (wrote && block.childNodes.length === mark + 1)) {
+        while (block.childNodes.length > mark) block.removeChild(block.lastChild);
+        return;
+      }
+      wrote = true;
+    });
+    return wrote ? block : null;
+  }
+
+  function imageDataUrl(src) {
+    return fetch(src, { credentials: "same-origin" }).then(function (res) {
+      if (!res.ok) throw new Error("image");
+      return res.blob();
+    }).then(function (blob) {
+      return new Promise(function (resolve, reject) {
+        var reader = new FileReader();
+        reader.onload = function () { resolve(String(reader.result || "")); };
+        reader.onerror = function () { reject(reader.error || new Error("image")); };
+        reader.readAsDataURL(blob);
+      });
+    });
+  }
+
+  function embedCopyImages(images) {
+    var pending = {};
+    images.forEach(function (img) {
+      var src = img.getAttribute("data-copy-src") || "";
+      if (!src || pending[src]) return;
+      pending[src] = imageDataUrl(src).catch(function () {
+        try {
+          return new URL(src, window.location.href).href;
+        } catch (err) {
+          return src;
+        }
+      });
+    });
+    return Promise.all(Object.keys(pending).map(function (src) {
+      return pending[src].then(function (url) { return [src, url]; });
+    })).then(function (pairs) {
+      var map = {};
+      pairs.forEach(function (pair) { map[pair[0]] = pair[1]; });
+      images.forEach(function (img) {
+        var src = img.getAttribute("data-copy-src") || "";
+        if (map[src]) img.setAttribute("src", map[src]);
+        img.removeAttribute("data-copy-src");
+      });
+    });
+  }
+
+  function fileRegionsPayload(sections) {
+    var plainParts = [];
+    var htmlRoot = document.createElement("div");
+    var images = [];
+    sections.forEach(function (section) {
+      var plain = thoughtPlainText(section);
+      var block = thoughtHtmlBlock(section, images);
+      if (!block && plain) {
+        block = document.createElement("div");
+        block.textContent = plain;
+      }
+      if (!plain && !block) return;
+      if (plainParts.length || htmlRoot.childNodes.length) {
+        var sep = document.createElement("p");
+        sep.textContent = "--";
+        htmlRoot.appendChild(sep);
+      }
+      if (block) htmlRoot.appendChild(block);
+      plainParts.push(plain);
+    });
+    return embedCopyImages(images).then(function () {
+      return {
+        plain: plainParts.join("\n\n--\n\n"),
+        html: htmlRoot.innerHTML,
+      };
+    });
+  }
+
+  function copyFileRegions(sections, button) {
+    if (fileCopyBusy || !sections.length) return;
+    fileCopyBusy = true;
+    if (button) button.setAttribute("aria-busy", "true");
+    function finish() {
+      fileCopyBusy = false;
+      if (button) button.removeAttribute("aria-busy");
+    }
+    var payloadPromise = fileRegionsPayload(sections).then(function (payload) {
+      if (!payload.plain && !payload.html) throw new Error("empty");
+      return payload;
+    });
+    var canWriteItem = navigator.clipboard &&
+      typeof ClipboardItem !== "undefined" &&
+      navigator.clipboard.write;
+    if (canWriteItem) {
+      try {
+        var item = new ClipboardItem({
+          "text/plain": payloadPromise.then(function (payload) {
+            return new Blob([payload.plain], { type: "text/plain" });
+          }),
+          "text/html": payloadPromise.then(function (payload) {
+            return new Blob([payload.html], { type: "text/html" });
+          }),
+        });
+        navigator.clipboard.write([item]).then(function () {
+          flashCopyButton(button);
+        }).catch(function () {
+          return payloadPromise.then(function (payload) {
+            return copyRichViaSelection(payload.plain, payload.html).then(function () {
+              flashCopyButton(button);
+            });
+          });
+        }).catch(function () {
+          // clipboard unavailable
+        }).then(finish);
+        return;
+      } catch (err) {
+        // fall through
+      }
+    }
+    payloadPromise.then(function (payload) {
+      return copyRich(payload.plain, payload.html).then(function () {
+        flashCopyButton(button);
+      });
+    }).catch(function () {
+      // clipboard unavailable
+    }).then(finish);
+  }
+
+  function renderFileCopyMenu(menu) {
+    menu.innerHTML = "";
+    var title = document.createElement("p");
+    title.className = "file-copy__menu-title";
+    title.id = "file-copy-menu-title";
+    title.textContent = "Select note regions";
+    menu.setAttribute("aria-labelledby", "file-copy-menu-title");
+    menu.appendChild(title);
+    var sections = fileCopySections();
+    if (!sections.length) {
+      var empty = document.createElement("p");
+      empty.className = "file-copy__empty";
+      empty.textContent = "No note regions in this file.";
+      menu.appendChild(empty);
+      return;
+    }
+    sections.forEach(function (section) {
+      var id = section.getAttribute("data-thought") || "";
+      var label = document.createElement("label");
+      label.className = "file-copy__option";
+      var hue = section.style.getPropertyValue("--thought-hue");
+      if (hue) label.style.setProperty("--thought-hue", hue.trim());
+      var input = document.createElement("input");
+      input.type = "checkbox";
+      input.setAttribute("data-file-copy-region", id);
+      var note = document.createElement("span");
+      note.className = "file-copy__note";
+      var indexEl = qs(".thought__index", section);
+      note.textContent = indexEl ? indexEl.textContent.trim() : ("Note " + id);
+      var preview = document.createElement("span");
+      preview.className = "file-copy__preview";
+      var previewEl = qs(".thought__preview", section);
+      var previewText = previewEl ? previewEl.textContent.trim() : "";
+      preview.textContent = previewText || "Empty note";
+      label.appendChild(input);
+      label.appendChild(note);
+      label.appendChild(preview);
+      menu.appendChild(label);
+    });
+    var go = document.createElement("button");
+    go.type = "button";
+    go.className = "file-copy__go";
+    go.setAttribute("data-file-copy-selected", "");
+    go.disabled = true;
+    var goLabel = document.createElement("span");
+    goLabel.textContent = "Copy selected";
+    go.appendChild(goLabel);
+    menu.appendChild(go);
+  }
+
+  function initFileCopy() {
+    if (!qs("[data-file-copy]")) return;
+    document.addEventListener("click", function (e) {
+      var toggle = e.target.closest("[data-file-copy-toggle]");
+      if (toggle) {
+        e.preventDefault();
+        var wrap = toggle.closest("[data-file-copy]");
+        var menu = wrap ? qs("[data-file-copy-menu]", wrap) : null;
+        if (!menu) return;
+        var willOpen = menu.hidden;
+        if (!willOpen) {
+          closeFileCopyMenu();
+          return;
+        }
+        renderFileCopyMenu(menu);
+        menu.hidden = false;
+        toggle.setAttribute("aria-expanded", "true");
+        var first = qs("[data-file-copy-region]", menu);
+        if (first) first.focus();
+        return;
+      }
+      var copyAll = e.target.closest("[data-file-copy-all]");
+      if (copyAll) {
+        e.preventDefault();
+        closeFileCopyMenu();
+        copyFileRegions(fileCopySections(), copyAll);
+        return;
+      }
+      var copySelected = e.target.closest("[data-file-copy-selected]");
+      if (copySelected && !copySelected.disabled) {
+        e.preventDefault();
+        var selectedMenu = copySelected.closest("[data-file-copy-menu]");
+        var ids = {};
+        qsa("[data-file-copy-region]:checked", selectedMenu).forEach(function (input) {
+          ids[input.getAttribute("data-file-copy-region") || ""] = true;
+        });
+        var chosen = fileCopySections().filter(function (section) {
+          return !!ids[section.getAttribute("data-thought") || ""];
+        });
+        copyFileRegions(chosen, copySelected);
+        return;
+      }
+      if (!e.target.closest("[data-file-copy]")) closeFileCopyMenu();
+    });
+    document.addEventListener("change", function (e) {
+      var input = e.target.closest("[data-file-copy-region]");
+      if (!input) return;
+      var menu = input.closest("[data-file-copy-menu]");
+      var go = menu ? qs("[data-file-copy-selected]", menu) : null;
+      if (!go) return;
+      go.disabled = !qs("[data-file-copy-region]:checked", menu);
+    });
+  }
+
+  initFileCopy();
+
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape") {
       if (isNoteModalOpen()) {
         setNoteModal(false);
+        return;
+      }
+      if (closeFileCopyMenu()) {
+        e.preventDefault();
         return;
       }
       setDrawer(false);
@@ -3908,6 +4608,9 @@
   }
 
   var phase1ResizeCancel = function () {};
+  var phase1LinkDoc = { connections: [], merged: [] };
+  var phase1LinkNotes = [];
+  var phase1LinksPaint = function () {};
   var phase1History = {
     noteSuggest: function () {},
     push: function () {},
@@ -4292,11 +4995,11 @@
       input.setAttribute("data-phase1-suggest-key", key);
       input.value = suggestionText(bucket, key);
       if (kind === "idea") {
-        caption.textContent = "Suggestion for this whole idea (" + range.replace("-", "–") + "). Saved for the next phase.";
+        caption.textContent = "Suggestion for this whole idea (" + range.replace("-", "–") + "). Say process the suggestions in chat. The skill rewrites what you suggested.";
         input.placeholder = "e.g. this is one article — keep the steps together";
         panel.setAttribute("aria-label", "Suggestion for this whole idea");
       } else {
-        caption.textContent = "Suggestion for this line’s text (line " + range + "). Saved for the next phase.";
+        caption.textContent = "Suggestion for this line’s text (line " + range + "). Say process the suggestions in chat. The skill rewrites what you suggested.";
         input.placeholder = "e.g. this line is a task; keep the exact wording";
         panel.setAttribute("aria-label", "Suggestion for this line");
       }
@@ -4381,7 +5084,7 @@
             savedEl.textContent = "Save failed — try again";
             setTimeout(function () {
               savedEl.hidden = true;
-              savedEl.textContent = "Saved to phase1.json";
+              savedEl.textContent = "Saved to artifacts/phase1.json";
             }, 2200);
           }
         })
@@ -4458,8 +5161,19 @@
       }
     });
 
+    document.addEventListener("click", function (e) {
+      if (e.target.closest("[data-thought-merge-menu]")) return;
+      closeThoughtMergeMenus();
+    });
+
     document.addEventListener("keydown", function (e) {
       if (e.key !== "Escape") return;
+      var mergeOpen = qs("[data-thought-merge-panel]:not([hidden])");
+      if (mergeOpen) {
+        closeThoughtMergeMenus();
+        e.preventDefault();
+        return;
+      }
       var panel = qs("[data-phase1-note-suggest]");
       if (!panel || panel.hidden) return;
       panel.hidden = true;
@@ -4489,6 +5203,7 @@
       }
     });
 
+    initPhase1Links();
     initPhase1Minimap();
     initPhase1Regions();
     initPhase1History();
@@ -4505,10 +5220,208 @@
       var undoBtn = qs("[data-history-undo]", bar);
       var redoBtn = qs("[data-history-redo]", bar);
       var saveBtn = qs("[data-history-save]", bar);
-      var toggleBtn = qs("[data-history-toggle]", bar);
-      var panel = qs("[data-history-panel]", bar);
-      var list = qs("[data-history-list]", bar);
       var saveLabel = saveBtn ? saveBtn.textContent : "Save";
+      var archive = [];
+      var journalItems = [];
+      var journalTimer = 0;
+      var undoGoto = null;
+      var undoMenu = qs("[data-undo-menu]", bar);
+      var undoMenuList = qs("[data-undo-menu-list]", bar);
+      var undoMenuEmpty = qs("[data-undo-menu-empty]", bar);
+      var undoMenuToggle = qs("[data-undo-menu-toggle]", bar);
+      var undoModal = qs("[data-undo-modal]", bar);
+      var undoModalList = qs("[data-undo-modal-list]", bar);
+      var undoModalEmpty = qs("[data-undo-modal-empty]", bar);
+      var undoModalPager = qs("[data-undo-modal-pager]", bar);
+      var undoModalPrev = qs("[data-undo-modal-prev]", bar);
+      var undoModalNext = qs("[data-undo-modal-next]", bar);
+      var undoModalStatus = qs("[data-undo-modal-status]", bar);
+      var undoModalPage = 0;
+
+      function historyFile() {
+        return doc.getAttribute("data-phase1-file") || "";
+      }
+
+      function undoStoreKey(file) {
+        var folder = document.body.getAttribute("data-input-folder") || "";
+        return "scattered-notes:undos:" + folder + "\n" + (file || historyFile());
+      }
+
+      function undoId() {
+        return "u" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+      }
+
+      function undoWhen(at) {
+        var when = new Date(at);
+        if (!at || isNaN(when.getTime())) return "";
+        return when.toLocaleString(undefined, {
+          month: "short",
+          day: "numeric",
+          hour: "numeric",
+          minute: "2-digit",
+        });
+      }
+
+      function stampEntry(entry) {
+        if (!entry.id) entry.id = undoId();
+        if (!entry.at) entry.at = Date.now();
+        return entry;
+      }
+
+      function rememberEntry(entry) {
+        stampEntry(entry);
+        var known = false;
+        for (var i = 0; i < archive.length; i++) {
+          if (archive[i].id === entry.id) {
+            known = true;
+            break;
+          }
+        }
+        if (!known) {
+          archive.push({ id: entry.id, label: entry.label, at: entry.at, snap: entry.snap, file: entry.file || historyFile() });
+          if (archive.length > 100) archive = archive.slice(archive.length - 100);
+        }
+        journalUpsert(entry, entry.file || historyFile(), false);
+      }
+
+      function journalUpsert(entry, file, silent) {
+        if (!entry || !entry.id || !entry.label || !entry.snap) return;
+        var name = file || historyFile();
+        var row = { id: entry.id, label: entry.label, at: entry.at || Date.now(), file: name, snap: entry.snap };
+        var found = false;
+        for (var i = 0; i < journalItems.length; i++) {
+          if (journalItems[i].id === row.id) {
+            journalItems[i] = row;
+            found = true;
+            break;
+          }
+        }
+        if (!found) journalItems.push(row);
+        journalItems.sort(function (a, b) { return (a.at || 0) - (b.at || 0) || String(a.id).localeCompare(String(b.id)); });
+        if (journalItems.length > 100) journalItems = journalItems.slice(journalItems.length - 100);
+        if (name === historyFile()) {
+          var known = false;
+          for (i = 0; i < archive.length; i++) {
+            if (archive[i].id === row.id) {
+              known = true;
+              break;
+            }
+          }
+          if (!known) archive.push({ id: row.id, label: row.label, at: row.at, snap: row.snap, file: name });
+        }
+        if (!silent) scheduleJournalSave();
+      }
+
+      function scheduleJournalSave() {
+        if (isPhasePreview) return;
+        clearTimeout(journalTimer);
+        journalTimer = setTimeout(saveJournal, 200);
+      }
+
+      function saveJournal() {
+        journalTimer = 0;
+        if (isPhasePreview) return Promise.resolve();
+        return fetch("index.php?action=undo-journal", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ items: journalItems }),
+          keepalive: true,
+        }).catch(function () {});
+      }
+
+      function saveJournalNow() {
+        clearTimeout(journalTimer);
+        journalTimer = 0;
+        if (isPhasePreview) return;
+        var body = JSON.stringify({ items: journalItems });
+        if (navigator.sendBeacon) {
+          var blob = new Blob([body], { type: "application/json" });
+          if (navigator.sendBeacon("index.php?action=undo-journal", blob)) return;
+        }
+        saveJournal();
+      }
+
+      function absorbJournal(items) {
+        (items || []).forEach(function (item) {
+          journalUpsert(item, item && item.file, true);
+        });
+        if (undoModal && !undoModal.hidden) renderUndoModal();
+        maybeApplyUndoGoto();
+      }
+
+      function loadJournal() {
+        if (isPhasePreview) return;
+        fetch("index.php?action=undo-journal")
+          .then(function (res) { return res.json(); })
+          .then(function (data) {
+            if (!data || !data.ok || !Array.isArray(data.items)) return;
+            absorbJournal(data.items);
+          })
+          .catch(function () {});
+      }
+
+      function maybeApplyUndoGoto() {
+        if (!undoGoto || undoGoto.done || undoGoto.file !== historyFile()) return;
+        var found = null;
+        journalItems.forEach(function (item) {
+          if (item.id === undoGoto.id) found = item;
+        });
+        if (!found) {
+          archive.forEach(function (item) {
+            if (item.id === undoGoto.id) found = item;
+          });
+        }
+        if (!found || !found.snap) return;
+        undoGoto.done = true;
+        goToEntry(found);
+      }
+
+      function migrateUndoFile(from, to) {
+        if (!from || !to || from === to) return;
+        var fromKey = undoStoreKey(from);
+        var toKey = undoStoreKey(to);
+        try {
+          var raw = localStorage.getItem(fromKey);
+          if (raw && !localStorage.getItem(toKey)) localStorage.setItem(toKey, raw);
+          if (raw) localStorage.removeItem(fromKey);
+        } catch (err) {}
+        var changed = false;
+        journalItems.forEach(function (item) {
+          if (item.file === from) {
+            item.file = to;
+            changed = true;
+          }
+        });
+        if (changed) saveJournalNow();
+      }
+
+      function persistUndo() {
+        var key = undoStoreKey();
+        var payload = { index: index, entries: entries, archive: archive };
+        try {
+          localStorage.setItem(key, JSON.stringify(payload));
+        } catch (err) {
+          while (archive.length > 1) {
+            archive.shift();
+            try {
+              localStorage.setItem(key, JSON.stringify({ index: index, entries: entries, archive: archive }));
+              return;
+            } catch (err2) {}
+          }
+        }
+      }
+
+      function loadUndo() {
+        try {
+          var raw = localStorage.getItem(undoStoreKey());
+          if (!raw) return null;
+          var data = JSON.parse(raw);
+          if (!data || !Array.isArray(data.entries)) return null;
+          return data;
+        } catch (err) {
+          return null;
+        }
+      }
 
       function cloneSuggestions(state) {
         var source = state || phase1SuggestState;
@@ -4535,11 +5448,12 @@
         }).filter(function (lines) { return lines.length > 0; });
       }
 
-      function snapshot(suggestions, regions, deleted) {
+      function snapshot(suggestions, regions, deleted, links) {
         return {
           suggestions: suggestions || cloneSuggestions(),
           regions: regions || readRegions(),
           deleted: deleted || phase1SessionDeleteList(),
+          links: links || phase1LinksClone(),
         };
       }
 
@@ -4547,7 +5461,8 @@
         if (!a || !b) return false;
         return JSON.stringify(a.suggestions) === JSON.stringify(b.suggestions)
           && JSON.stringify(a.regions) === JSON.stringify(b.regions)
-          && JSON.stringify(phase1NormalizeLineList(a.deleted)) === JSON.stringify(phase1NormalizeLineList(b.deleted));
+          && JSON.stringify(phase1NormalizeLineList(a.deleted)) === JSON.stringify(phase1NormalizeLineList(b.deleted))
+          && JSON.stringify(a.links || null) === JSON.stringify(b.links || null);
       }
 
       function liveSnapshot() {
@@ -4560,27 +5475,141 @@
       }
 
       function renderHistory() {
-        if (!list) return;
-        list.innerHTML = "";
         var dirty = isDirty();
-        entries.forEach(function (entry, i) {
+        if (undoBtn) undoBtn.disabled = index <= 0 && !dirty;
+        if (redoBtn) redoBtn.disabled = dirty || index >= entries.length - 1;
+        renderUndoMenu();
+        if (undoModal && !undoModal.hidden) renderUndoModal();
+      }
+
+      function sessionUndoItems() {
+        var items = [];
+        var start = isDirty() ? index : index - 1;
+        for (var i = start; i >= 0; i--) {
+          if (entries[i]) items.push(entries[i]);
+        }
+        return items;
+      }
+
+      function closeUndoMenu() {
+        if (!undoMenu || undoMenu.hidden) return;
+        undoMenu.hidden = true;
+        if (undoMenuToggle) undoMenuToggle.setAttribute("aria-expanded", "false");
+      }
+
+      function closeUndoModal() {
+        if (!undoModal) return;
+        undoModal.hidden = true;
+      }
+
+      function goToEntry(entry) {
+        if (!entry || !entry.snap) return;
+        var found = -1;
+        entries.forEach(function (item, i) {
+          if (item.id === entry.id) found = i;
+        });
+        if (found >= 0) {
+          jumpHistory(found);
+          return;
+        }
+        if (burst) {
+          clearTimeout(burst.timer);
+          burst = null;
+        }
+        applySnapshot(entry.snap);
+        entries = entries.slice(0, Math.max(0, index + 1));
+        entries.push(entry);
+        if (entries.length > 80) entries.shift();
+        index = entries.length - 1;
+        rememberEntry(entry);
+        renderHistory();
+        persistUndo();
+      }
+
+      function renderUndoMenu() {
+        if (!undoMenuList) return;
+        undoMenuList.innerHTML = "";
+        var items = sessionUndoItems();
+        if (undoMenuEmpty) undoMenuEmpty.hidden = items.length > 0;
+        items.forEach(function (entry) {
           var item = document.createElement("li");
           var button = document.createElement("button");
           button.type = "button";
           button.className = "app-header__history-step";
           button.textContent = entry.label;
-          if (i === index && !dirty) button.classList.add("is-current");
-          if (i > index) button.classList.add("is-future");
           button.addEventListener("click", function () {
-            jumpHistory(i);
+            closeUndoMenu();
+            goToEntry(entry);
           });
           item.appendChild(button);
-          list.appendChild(item);
+          undoMenuList.appendChild(item);
         });
-        var current = list.querySelector(".is-current");
-        if (current && current.scrollIntoView) current.scrollIntoView({ block: "nearest" });
-        if (undoBtn) undoBtn.disabled = index <= 0 && !dirty;
-        if (redoBtn) redoBtn.disabled = dirty || index >= entries.length - 1;
+      }
+
+      function undoModalItems() {
+        if (journalItems.length) {
+          return journalItems.slice().sort(function (a, b) {
+            return (b.at || 0) - (a.at || 0) || String(b.id).localeCompare(String(a.id));
+          });
+        }
+        return archive.slice().reverse();
+      }
+
+      function renderUndoModal() {
+        if (!undoModalList) return;
+        undoModalList.innerHTML = "";
+        var items = undoModalItems();
+        var pageSize = 10;
+        var pages = Math.max(1, Math.ceil(items.length / pageSize));
+        if (undoModalPage > pages - 1) undoModalPage = pages - 1;
+        if (undoModalPage < 0) undoModalPage = 0;
+        var start = undoModalPage * pageSize;
+        var pageItems = items.slice(start, start + pageSize);
+        if (undoModalEmpty) undoModalEmpty.hidden = items.length > 0;
+        if (undoModalPager) undoModalPager.hidden = items.length <= pageSize;
+        if (undoModalStatus) {
+          var end = items.length === 0 ? 0 : start + pageItems.length;
+          undoModalStatus.textContent = items.length === 0 ? "" : (start + 1) + "–" + end + " of " + items.length;
+        }
+        if (undoModalPrev) undoModalPrev.disabled = undoModalPage <= 0;
+        if (undoModalNext) undoModalNext.disabled = undoModalPage >= pages - 1;
+        var currentId = entries[index] ? entries[index].id : "";
+        pageItems.forEach(function (entry) {
+          var item = document.createElement("li");
+          var button = document.createElement("button");
+          button.type = "button";
+          button.className = "app-header__history-step undo-modal__step";
+          if (entry.id === currentId && !isDirty()) button.classList.add("is-current");
+          var name = document.createElement("span");
+          name.textContent = entry.label || "Undo";
+          button.appendChild(name);
+          var when = undoWhen(entry.at);
+          var where = entry.file || "";
+          if (when || where) {
+            var time = document.createElement("span");
+            time.className = "undo-modal__when";
+            time.textContent = where && when ? where + " · " + when : (where || when);
+            button.appendChild(time);
+          }
+          button.addEventListener("click", function () {
+            var file = entry.file || historyFile();
+            if (file && file !== historyFile()) {
+              try {
+                sessionStorage.setItem("scattered-notes:undo-goto", JSON.stringify({ file: file, id: entry.id }));
+              } catch (err) {}
+              window.location.href = "index.php?file=" + encodeURIComponent(file);
+              return;
+            }
+            if (entry.id === currentId && !isDirty()) {
+              closeUndoModal();
+              return;
+            }
+            closeUndoModal();
+            goToEntry(entry);
+          });
+          item.appendChild(button);
+          undoModalList.appendChild(item);
+        });
       }
 
       function pushSnapshot(label, snap) {
@@ -4588,12 +5617,15 @@
         var next = snap || liveSnapshot();
         if (index >= 0 && sameSnapshot(entries[index].snap, next)) return;
         entries = entries.slice(0, index + 1);
-        entries.push({ label: label, snap: next });
+        var entry = stampEntry({ label: label, snap: next });
+        entries.push(entry);
         if (entries.length > 80) {
           entries.shift();
         }
         index = entries.length - 1;
+        rememberEntry(entry);
         renderHistory();
+        persistUndo();
       }
 
       function flushBurst() {
@@ -4664,12 +5696,14 @@
           if (!row || !stash) return;
           stash.appendChild(row);
         });
+        if (snap.links) phase1LinksRestore(snap.links);
         paintPhase1Thoughts();
         applying = false;
         clearTimeout(phase1SuggestTimer);
         clearTimeout(phase1RegionSaveTimer);
         savePhase1Suggestions();
         savePhase1Regions();
+        if (snap.links) savePhase1Links();
         renderHistory();
       }
 
@@ -4681,6 +5715,7 @@
         }
         index = nextIndex;
         applySnapshot(entries[index].snap);
+        persistUndo();
       }
 
       phase1History.noteSuggest = function (label) {
@@ -4716,6 +5751,8 @@
         jumpHistory(index + 1);
       };
 
+      phase1History.migrateFile = migrateUndoFile;
+
       phase1History.save = function () {
         flushBurst();
         clearTimeout(phase1SuggestTimer);
@@ -4724,7 +5761,7 @@
           saveBtn.disabled = true;
           saveBtn.textContent = "Saving";
         }
-        Promise.all([savePhase1Suggestions(), savePhase1Regions()]).then(function (results) {
+        return Promise.all([savePhase1Suggestions(), savePhase1Regions(), savePhase1Links()]).then(function (results) {
           var ok = results.every(function (result) { return result && result.ok; });
           if (!saveBtn) return;
           saveBtn.disabled = false;
@@ -4735,23 +5772,75 @@
         });
       };
 
+      if (undoMenuToggle && undoMenu) {
+        undoMenuToggle.addEventListener("click", function (e) {
+          e.stopPropagation();
+          if (undoMenu.hidden) {
+            closeHeaderDisclosures(undoMenu);
+            undoMenu.hidden = false;
+            undoMenuToggle.setAttribute("aria-expanded", "true");
+            renderUndoMenu();
+          } else {
+            closeUndoMenu();
+          }
+        });
+        document.addEventListener("click", function (e) {
+          if (undoMenu.hidden || bar.contains(e.target)) return;
+          closeUndoMenu();
+        });
+      }
+      var undoMore = qs("[data-undo-more]", bar);
+      if (undoMore) {
+        undoMore.addEventListener("click", function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          closeUndoMenu();
+          if (!undoModal) return;
+          undoModalPage = 0;
+          renderUndoModal();
+          undoModal.hidden = false;
+          var closeBtn = qs(".undo-modal__close", undoModal);
+          if (closeBtn) closeBtn.focus();
+        });
+      }
+      if (undoModal) {
+        if (undoModal.parentNode !== document.body) document.body.appendChild(undoModal);
+        undoModal.addEventListener("click", function (e) {
+          if (e.target.closest("[data-undo-modal-prev]")) {
+            e.preventDefault();
+            if (undoModalPage > 0) undoModalPage -= 1;
+            renderUndoModal();
+            return;
+          }
+          if (e.target.closest("[data-undo-modal-next]")) {
+            e.preventDefault();
+            undoModalPage += 1;
+            renderUndoModal();
+            return;
+          }
+          if (e.target !== undoModal && !e.target.closest("[data-undo-modal-close]")) return;
+          e.preventDefault();
+          closeUndoModal();
+        });
+      }
+      document.addEventListener("keydown", function (e) {
+        if (e.key !== "Escape") return;
+        if (undoModal && !undoModal.hidden) {
+          closeUndoModal();
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        if (undoMenu && !undoMenu.hidden) {
+          closeUndoMenu();
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }, true);
+
       if (undoBtn) undoBtn.addEventListener("click", function () { phase1History.undo(); });
       if (redoBtn) redoBtn.addEventListener("click", function () { phase1History.redo(); });
       if (saveBtn) saveBtn.addEventListener("click", function () { phase1History.save(); });
-      if (toggleBtn && panel) {
-        toggleBtn.addEventListener("click", function (e) {
-          e.stopPropagation();
-          var open = panel.hidden;
-          if (open) closeHeaderDisclosures(panel);
-          panel.hidden = !open;
-          toggleBtn.setAttribute("aria-expanded", open ? "true" : "false");
-        });
-        document.addEventListener("click", function (e) {
-          if (panel.hidden || bar.contains(e.target)) return;
-          panel.hidden = true;
-          toggleBtn.setAttribute("aria-expanded", "false");
-        });
-      }
       document.addEventListener("keydown", function (e) {
         if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
         var key = String(e.key || "").toLowerCase();
@@ -4769,7 +5858,43 @@
         else phase1History.undo();
       });
 
-      pushSnapshot("Open");
+      window.addEventListener("pagehide", function () {
+        flushBurst();
+        saveJournalNow();
+      });
+
+      try {
+        undoGoto = JSON.parse(sessionStorage.getItem("scattered-notes:undo-goto") || "null");
+        sessionStorage.removeItem("scattered-notes:undo-goto");
+      } catch (err) {
+        undoGoto = null;
+      }
+
+      var storedUndo = loadUndo();
+      if (storedUndo && storedUndo.entries.length) {
+        archive = Array.isArray(storedUndo.archive) ? storedUndo.archive : [];
+        archive.forEach(function (entry) {
+          journalUpsert(entry, entry && entry.file, true);
+        });
+        entries = storedUndo.entries.filter(function (entry) {
+          return entry && entry.snap && entry.label;
+        });
+        entries.forEach(stampEntry);
+        index = typeof storedUndo.index === "number" ? storedUndo.index : entries.length - 1;
+        if (index < 0) index = 0;
+        if (index > entries.length - 1) index = entries.length - 1;
+        entries.forEach(rememberEntry);
+        var liveUndo = liveSnapshot();
+        if (!entries.length || !entries[index] || !sameSnapshot(entries[index].snap, liveUndo)) {
+          pushSnapshot("Open");
+        } else {
+          renderHistory();
+        }
+      } else {
+        pushSnapshot("Open");
+      }
+      loadJournal();
+      maybeApplyUndoGoto();
     }
   })();
 
@@ -4788,7 +5913,7 @@
     var text = "";
     for (var i = 0; i < texts.length; i++) {
       var line = texts[i].closest(".line");
-      if (line && line.classList.contains("line--added")) continue;
+      if (line && (line.classList.contains("line--added") || line.classList.contains("line--rewrite"))) continue;
       text = texts[i].textContent || "";
       break;
     }
@@ -4797,6 +5922,113 @@
       text = text.slice(0, 83).replace(/\s+$/, "") + "…";
     }
     return text;
+  }
+
+  function phase1MergeArrow(direction) {
+    var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("width", "12");
+    svg.setAttribute("height", "12");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    var path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", "currentColor");
+    path.setAttribute("stroke-width", "2.4");
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("stroke-linejoin", "round");
+    path.setAttribute("d", direction === "up" ? "M12 19V5M6 11l6-6 6 6" : "M12 5v14M6 13l6 6 6-6");
+    svg.appendChild(path);
+    return svg;
+  }
+
+  function phase1MergeMenu() {
+    var wrap = document.createElement("div");
+    wrap.className = "thought-merge";
+    wrap.setAttribute("data-thought-merge-menu", "");
+    var toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "thought__action thought-merge__toggle";
+    toggle.setAttribute("data-thought-merge-toggle", "");
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.setAttribute("aria-haspopup", "menu");
+    toggle.appendChild(uiIcon("merge"));
+    var toggleLabel = document.createElement("span");
+    toggleLabel.className = "ui-icon-label";
+    toggleLabel.textContent = "Merge";
+    toggle.appendChild(toggleLabel);
+    var panel = document.createElement("div");
+    panel.className = "thought-merge__menu";
+    panel.setAttribute("data-thought-merge-panel", "");
+    panel.setAttribute("role", "menu");
+    panel.hidden = true;
+    function item(direction, label) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "thought-merge__item";
+      button.setAttribute("role", "menuitem");
+      button.setAttribute("data-thought-merge", direction);
+      button.appendChild(phase1MergeArrow(direction === "prev" ? "up" : "down"));
+      button.appendChild(document.createTextNode(label));
+      return button;
+    }
+    panel.appendChild(item("prev", "Merge up"));
+    panel.appendChild(item("next", "Merge down"));
+    wrap.appendChild(toggle);
+    wrap.appendChild(panel);
+    return wrap;
+  }
+
+  function phase1RearrangeMenu() {
+    var wrap = document.createElement("div");
+    wrap.className = "thought-merge";
+    wrap.setAttribute("data-thought-rearrange-menu", "");
+    var toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "thought__action";
+    toggle.setAttribute("data-thought-rearrange", "");
+    toggle.draggable = true;
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.setAttribute("aria-haspopup", "menu");
+    toggle.title = "Move this note up or down, or drag it onto the map";
+    toggle.appendChild(uiIcon("reorder"));
+    var toggleLabel = document.createElement("span");
+    toggleLabel.className = "ui-icon-label";
+    toggleLabel.textContent = "Rearrange";
+    toggle.appendChild(toggleLabel);
+    var panel = document.createElement("div");
+    panel.className = "thought-merge__menu";
+    panel.setAttribute("data-thought-rearrange-panel", "");
+    panel.setAttribute("role", "menu");
+    panel.hidden = true;
+    function item(direction, label) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "thought-merge__item";
+      button.setAttribute("role", "menuitem");
+      button.setAttribute("data-thought-reorder", direction);
+      button.appendChild(phase1MergeArrow(direction === "prev" ? "up" : "down"));
+      button.appendChild(document.createTextNode(label));
+      return button;
+    }
+    panel.appendChild(item("prev", "Move up"));
+    panel.appendChild(item("next", "Move down"));
+    var hint = document.createElement("p");
+    hint.className = "thought-merge__hint";
+    hint.textContent = "Or drag this button onto the map";
+    panel.appendChild(hint);
+    wrap.appendChild(toggle);
+    wrap.appendChild(panel);
+    return wrap;
+  }
+
+  function closeThoughtMergeMenus(except) {
+    qsa("[data-thought-merge-panel]").forEach(function (panel) {
+      if (except && panel === except) return;
+      panel.hidden = true;
+      var menu = panel.closest("[data-thought-merge-menu]");
+      var toggle = menu ? qs("[data-thought-merge-toggle]", menu) : null;
+      if (toggle) toggle.setAttribute("aria-expanded", "false");
+    });
   }
 
   function phase1ThoughtHeader() {
@@ -4810,18 +6042,29 @@
     preview.className = "thought__preview";
     var actions = document.createElement("div");
     actions.className = "thought__actions";
-    function action(label, attr, value) {
+    function action(label, attr, value, icon) {
       var button = document.createElement("button");
       button.type = "button";
       button.className = "thought__action";
-      button.textContent = label;
+      if (icon) button.appendChild(uiIcon(icon));
+      var text = document.createElement("span");
+      text.className = "ui-icon-label";
+      text.textContent = label;
+      button.appendChild(text);
       button.setAttribute(attr, value);
       return button;
     }
-    actions.appendChild(action("Split", "data-thought-split", ""));
-    actions.appendChild(action("Merge up", "data-thought-merge", "prev"));
-    actions.appendChild(action("Merge down", "data-thought-merge", "next"));
-    var deleteBtn = action("Delete", "data-thought-delete", "");
+    if (document.querySelector("[data-phase1-file-ops]")) {
+      var ownBtn = action("Own file", "data-thought-file", "", "own");
+      ownBtn.hidden = true;
+      actions.appendChild(ownBtn);
+    }
+    actions.appendChild(action("Split", "data-thought-split", "", "split"));
+    actions.appendChild(phase1MergeMenu());
+    if (document.querySelector("[data-phase1-file-ops]")) {
+      actions.appendChild(phase1RearrangeMenu());
+    }
+    var deleteBtn = action("Delete", "data-thought-delete", "", "trash");
     deleteBtn.classList.add("thought__action--danger");
     actions.appendChild(deleteBtn);
     header.appendChild(index);
@@ -4912,17 +6155,39 @@
       }
       var previewEl = qs(".thought__preview", section);
       if (previewEl) previewEl.textContent = phase1PreviewFrom(rows[0]);
+      var ownBtn = qs("[data-thought-file]", section);
+      if (ownBtn) ownBtn.hidden = sections.length < 2;
+      var head = qs(".thought__head", section);
+      if (head && document.querySelector("[data-phase1-file-ops]")) {
+        var canDrag = sections.length > 1;
+        head.draggable = canDrag;
+        if (canDrag) {
+          head.setAttribute("data-thought-drag", "");
+          head.title = "Drag to rearrange this note, or drop it on a file";
+        } else {
+          head.removeAttribute("data-thought-drag");
+          head.removeAttribute("title");
+        }
+      }
       var splitBtn = qs("[data-thought-split]", section);
       if (splitBtn) {
         splitBtn.disabled = rows.length < 2;
-        splitBtn.textContent = "Split";
+        setActionLabel(splitBtn, "Split");
         splitBtn.title = rows.length < 2 ? "A one-line note cannot be split" : "Split this note into two";
         splitBtn.setAttribute("aria-pressed", "false");
       }
       var up = qs('[data-thought-merge="prev"]', section);
       var down = qs('[data-thought-merge="next"]', section);
+      var mergeToggle = qs("[data-thought-merge-toggle]", section);
       if (up) up.disabled = i === 0;
       if (down) down.disabled = i === sections.length - 1;
+      if (mergeToggle) mergeToggle.disabled = i === 0 && i === sections.length - 1;
+      var rearrangeMenu = qs("[data-thought-rearrange-menu]", section);
+      if (rearrangeMenu) rearrangeMenu.hidden = sections.length < 2;
+      var rearrangeUp = qs('[data-thought-reorder="prev"]', section);
+      var rearrangeDown = qs('[data-thought-reorder="next"]', section);
+      if (rearrangeUp) rearrangeUp.disabled = i === 0;
+      if (rearrangeDown) rearrangeDown.disabled = i === sections.length - 1;
       section.classList.remove("is-splitting");
       syncPhase1ResizeHandle(section, "top", i === 0);
       syncPhase1ResizeHandle(section, "bottom", i === sections.length - 1);
@@ -4958,7 +6223,7 @@
       section.classList.remove("is-splitting");
       var button = qs("[data-thought-split]", section);
       if (!button) return;
-      button.textContent = "Split";
+      setActionLabel(button, "Split");
       button.setAttribute("aria-pressed", "false");
     });
   }
@@ -5076,6 +6341,19 @@
   }
 
   function handlePhase1RegionClick(e) {
+    var mergeToggle = e.target.closest("[data-thought-merge-toggle]");
+    if (mergeToggle) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (mergeToggle.disabled) return true;
+      var mergePanel = qs("[data-thought-merge-panel]", mergeToggle.parentElement);
+      var willOpen = !!(mergePanel && mergePanel.hidden);
+      closeThoughtMergeMenus(willOpen ? mergePanel : null);
+      if (mergePanel) mergePanel.hidden = !willOpen;
+      mergeToggle.setAttribute("aria-expanded", willOpen ? "true" : "false");
+      return true;
+    }
+    if (!e.target.closest("[data-thought-merge-menu]")) closeThoughtMergeMenus();
     var doc = qs("[data-phase1-lines]");
     if (!doc || !doc.contains(e.target)) return false;
     if (e.target.closest("[data-thought-resize]")) return false;
@@ -5108,7 +6386,7 @@
       clearPhase1SplitMode(null);
       if (opening) {
         splitSection.classList.add("is-splitting");
-        splitBtn.textContent = "Cancel";
+        setActionLabel(splitBtn, "Cancel");
         splitBtn.setAttribute("aria-pressed", "true");
       }
       return true;
@@ -5146,6 +6424,7 @@
     var mergeBtn = e.target.closest("[data-thought-merge]");
     if (mergeBtn && doc.contains(mergeBtn)) {
       e.preventDefault();
+      closeThoughtMergeMenus();
       if (mergeBtn.disabled) return true;
       var mergeSection = mergeBtn.closest("[data-thought]");
       if (!mergeSection) return true;
@@ -5585,6 +6864,501 @@
     paintPhase1Thoughts();
   }
 
+  function phase1LinksClone(doc) {
+    var source = doc || phase1LinkDoc || { connections: [], merged: [] };
+    try {
+      return JSON.parse(JSON.stringify(source));
+    } catch (err) {
+      return { connections: [], merged: [] };
+    }
+  }
+
+  function savePhase1Links() {
+    if (isPhasePreview) return Promise.resolve({ ok: true, links: phase1LinksClone() });
+    return fetch("index.php?action=save-phase1-links", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        connections: phase1LinkDoc.connections || [],
+        merged: phase1LinkDoc.merged || [],
+      }),
+    })
+      .then(function (res) {
+        return res.json().then(function (data) {
+          return { ok: res.ok && !!(data && data.ok), links: data && data.links };
+        });
+      })
+      .catch(function () {
+        return { ok: false };
+      });
+  }
+
+  function phase1LinksRestore(links) {
+    phase1LinkDoc = phase1LinksClone(links);
+    phase1LinksPaint(true);
+  }
+
+  function initPhase1Links() {
+    var dataEl = qs("#phase1-links-data");
+    if (!dataEl || !qs("[data-phase1-root]")) return;
+    var payload = null;
+    try {
+      payload = JSON.parse(dataEl.textContent || "");
+    } catch (err) {
+      payload = null;
+    }
+    if (!payload || typeof payload !== "object") return;
+    phase1LinkNotes = Array.isArray(payload.notes) ? payload.notes : [];
+    phase1LinkDoc = {
+      connections: Array.isArray(payload.connections) ? payload.connections : [],
+      merged: Array.isArray(payload.merged) ? payload.merged : [],
+    };
+
+    var pinKey = "";
+    var pinIndex = 0;
+    var renderToken = "";
+    var pendingDirection = "";
+    var placeFrom = "";
+    var saving = false;
+    var lastFocus = null;
+
+    var carousel = document.createElement("aside");
+    carousel.className = "note-carousel";
+    carousel.setAttribute("data-note-carousel", "");
+    carousel.setAttribute("aria-label", "Related notes");
+    carousel.hidden = true;
+    carousel.innerHTML =
+      '<div class="note-carousel__bar">' +
+      '<button type="button" class="note-carousel__arrow" data-note-carousel-prev aria-label="Previous related note">‹</button>' +
+      '<button type="button" class="note-carousel__open" data-note-carousel-open>' +
+      '<span class="note-carousel__kicker" data-note-carousel-kicker></span>' +
+      '<span class="note-carousel__title" data-note-carousel-title></span>' +
+      '<span class="note-carousel__preview" data-note-carousel-preview></span>' +
+      "</button>" +
+      '<button type="button" class="note-carousel__arrow" data-note-carousel-next aria-label="Next related note">›</button>' +
+      "</div>" +
+      '<p class="note-carousel__count" data-note-carousel-count></p>' +
+      '<div class="note-carousel__merges" data-note-merges>' +
+      '<button type="button" class="note-carousel__merge" data-note-merge="into-parent">Merge this into parent</button>' +
+      '<button type="button" class="note-carousel__merge" data-note-merge="parent-into">Merge parent into this</button>' +
+      "</div>" +
+      '<div class="note-carousel__place" data-note-place-box="carousel" hidden>' +
+      "<p>Put those lines at the top or the bottom?</p>" +
+      '<button type="button" data-note-place="top">Top</button>' +
+      '<button type="button" data-note-place="bottom">Bottom</button>' +
+      '<button type="button" data-note-place="cancel">Cancel</button>' +
+      "</div>";
+    document.body.appendChild(carousel);
+
+    var modal = document.createElement("div");
+    modal.className = "link-modal";
+    modal.setAttribute("data-link-modal", "");
+    modal.hidden = true;
+    modal.innerHTML =
+      '<div class="link-modal__backdrop" data-link-modal-close></div>' +
+      '<div class="link-modal__dialog" role="dialog" aria-modal="true" aria-labelledby="link-modal-title">' +
+      '<div class="link-modal__head">' +
+      '<div><h2 id="link-modal-title">Full note</h2>' +
+      '<span class="link-modal__kicker" data-link-modal-kicker></span>' +
+      '<span class="link-modal__title-note" data-link-modal-title></span></div>' +
+      '<button type="button" class="link-modal__close" data-link-modal-close>Close</button>' +
+      "</div>" +
+      '<p class="link-modal__why" data-link-modal-why></p>' +
+      '<div class="link-modal__text" data-link-modal-text></div>' +
+      '<div class="link-modal__actions">' +
+      '<div class="link-modal__merges" data-link-modal-merges>' +
+      '<button type="button" class="link-modal__merge" data-note-merge="into-parent">Merge this into parent</button>' +
+      '<button type="button" class="link-modal__merge" data-note-merge="parent-into">Merge parent into this</button>' +
+      "</div>" +
+      '<div class="link-modal__place" data-note-place-box="modal" hidden>' +
+      "<p>Put those lines at the top or the bottom?</p>" +
+      '<button type="button" data-note-place="top">Top</button>' +
+      '<button type="button" data-note-place="bottom">Bottom</button>' +
+      '<button type="button" data-note-place="cancel">Cancel</button>' +
+      "</div></div></div>";
+    document.body.appendChild(modal);
+
+    function sameRef(a, b) {
+      return !!a && !!b && a.file === b.file && Number(a.start) === Number(b.start) && Number(b.end) === Number(a.end);
+    }
+
+    function linkKey(ref) {
+      if (!ref) return "";
+      return String(ref.file) + ":" + String(ref.start) + "-" + String(ref.end);
+    }
+
+    function refCopy(ref) {
+      return { file: ref.file, start: Number(ref.start), end: Number(ref.end) };
+    }
+
+    function refFromKey(key) {
+      var match = /^(.*):(\d+)-(\d+)$/.exec(String(key || ""));
+      if (!match) return null;
+      return { file: match[1], start: parseInt(match[2], 10), end: parseInt(match[3], 10) };
+    }
+
+    function findNote(ref) {
+      for (var i = 0; i < phase1LinkNotes.length; i++) {
+        if (sameRef(phase1LinkNotes[i], ref)) return phase1LinkNotes[i];
+      }
+      return null;
+    }
+
+    function chromeOffset() {
+      var header = qs(".app-header");
+      var counts = qs("[data-bucket-counts]");
+      return (header ? header.offsetHeight : 0) + (counts ? counts.offsetHeight : 0) + 10;
+    }
+
+    function currentSection() {
+      var doc = qs("[data-phase1-lines]");
+      if (!doc) return null;
+      var sections = phase1Sections(doc);
+      if (!sections.length) return null;
+      var focusY = chromeOffset();
+      var current = null;
+      sections.forEach(function (el) {
+        if (current) return;
+        var rect = el.getBoundingClientRect();
+        if (rect.top <= focusY && rect.bottom > focusY) current = el;
+      });
+      if (!current) {
+        current = sections[0].getBoundingClientRect().top > focusY
+          ? sections[0]
+          : sections[sections.length - 1];
+      }
+      return current;
+    }
+
+    function carouselContext() {
+      var section = currentSection();
+      if (!section) return null;
+      var current = refFromKey(section.getAttribute("data-idea-key") || "");
+      if (!current) return null;
+      var asParent = null;
+      var asChild = null;
+      (phase1LinkDoc.connections || []).forEach(function (connection) {
+        if (!connection || !connection.parent) return;
+        if (sameRef(connection.parent, current)) asParent = connection;
+        (connection.related || []).forEach(function (child) {
+          if (sameRef(child, current)) asChild = connection;
+        });
+      });
+      var connection = asParent || asChild;
+      if (!connection) return null;
+      var slides = (connection.related || []).filter(function (child) {
+        return !!findNote(child);
+      });
+      if (!slides.length) return null;
+      var viewingParent = !!asParent;
+      var key = linkKey(connection.parent) + (viewingParent ? "|p" : "|c") + ":" + linkKey(current);
+      if (key !== pinKey) {
+        pinKey = key;
+        pinIndex = 0;
+        if (!viewingParent) {
+          slides.forEach(function (child, i) {
+            if (sameRef(child, current)) pinIndex = i;
+          });
+        }
+      }
+      if (pinIndex >= slides.length) pinIndex = 0;
+      if (pinIndex < 0) pinIndex = 0;
+      return {
+        current: current,
+        parent: connection.parent,
+        why: connection.why || "",
+        slides: slides,
+        index: pinIndex,
+        viewingParent: viewingParent,
+      };
+    }
+
+    function closePlace() {
+      pendingDirection = "";
+      placeFrom = "";
+    }
+
+    function closeModal() {
+      if (modal.hidden) return;
+      modal.hidden = true;
+      if (placeFrom === "modal") closePlace();
+      if (lastFocus && lastFocus.focus) lastFocus.focus();
+      lastFocus = null;
+    }
+
+    function setBusy(on) {
+      saving = on;
+      qsa("[data-note-merge], [data-note-place], [data-note-carousel-prev], [data-note-carousel-next], [data-note-carousel-open]", carousel)
+        .concat(qsa("[data-note-merge], [data-note-place]", modal))
+        .forEach(function (button) {
+          button.disabled = on;
+        });
+    }
+
+    function markMerged() {
+      qsa("[data-link-mark]").forEach(function (el) { el.remove(); });
+      var doc = qs("[data-phase1-lines]");
+      if (!doc) return;
+      phase1Sections(doc).forEach(function (section) {
+        var ref = refFromKey(section.getAttribute("data-idea-key") || "");
+        if (!ref) return;
+        var note = "";
+        (phase1LinkDoc.merged || []).forEach(function (row) {
+          if (sameRef(row.part, ref)) note = "Merged into its parent, at the " + row.place + ".";
+          else if (!note && sameRef(row.survivor, ref)) note = "Includes a merged note.";
+        });
+        if (!note) return;
+        var el = document.createElement("p");
+        el.className = "thought__link-mark";
+        el.setAttribute("data-link-mark", "");
+        el.textContent = note;
+        var header = qs(".thought__head", section);
+        if (header) header.after(el);
+      });
+    }
+
+    function paint(force) {
+      var ctx = carouselContext();
+      var token = ctx
+        ? linkKey(ctx.parent) + ":" + ctx.index + ":" + ctx.slides.length + ":" + placeFrom + ":" + pendingDirection + ":" + linkKey(ctx.current)
+        : "";
+      if (!force && token === renderToken) return;
+      renderToken = token;
+      markMerged();
+      if (!ctx) {
+        carousel.hidden = true;
+        closeModal();
+        return;
+      }
+      var selected = ctx.slides[ctx.index];
+      var note = findNote(selected);
+      var parentNote = findNote(ctx.parent);
+      var parentLabel = parentNote && parentNote.preview ? parentNote.preview : linkKey(ctx.parent);
+      var kicker = ctx.viewingParent ? "Related to this note" : "Parent: " + parentLabel;
+      var title = (note && note.preview) || linkKey(selected);
+      if (note && note.file && note.file !== ctx.current.file) title = note.file + " — " + title;
+      var preview = note && note.text ? String(note.text).trim() : "";
+      if (preview.length > 180) preview = preview.slice(0, 179).replace(/\s+$/, "") + "…";
+      carousel.hidden = false;
+      carousel.style.setProperty("--thought-hue", note && note.hue ? String(note.hue) : "199");
+      qs("[data-note-carousel-kicker]", carousel).textContent = kicker;
+      qs("[data-note-carousel-title]", carousel).textContent = title;
+      qs("[data-note-carousel-preview]", carousel).textContent = preview;
+      qs("[data-note-carousel-count]", carousel).textContent = ctx.slides.length > 1
+        ? String(ctx.index + 1) + " of " + String(ctx.slides.length)
+        : "1 related note";
+      var many = ctx.slides.length > 1;
+      qs("[data-note-carousel-prev]", carousel).disabled = saving || !many;
+      qs("[data-note-carousel-next]", carousel).disabled = saving || !many;
+      var showMerge = !isPhasePreview;
+      qs("[data-note-merges]", carousel).hidden = !showMerge || placeFrom === "carousel";
+      qs('[data-note-place-box="carousel"]', carousel).hidden = placeFrom !== "carousel";
+      qs("[data-link-modal-kicker]", modal).textContent = kicker;
+      qs("[data-link-modal-title]", modal).textContent = title;
+      qs("[data-link-modal-why]", modal).textContent = (selected && selected.why) || ctx.why || "";
+      qs("[data-link-modal-text]", modal).textContent = note && note.text ? note.text : "";
+      qs("[data-link-modal-merges]", modal).hidden = !showMerge || placeFrom === "modal";
+      qs('[data-note-place-box="modal"]', modal).hidden = placeFrom !== "modal";
+    }
+
+    phase1LinksPaint = function (force) {
+      pinKey = "";
+      renderToken = "";
+      paint(!!force);
+    };
+
+    function openModal() {
+      var ctx = carouselContext();
+      if (!ctx) return;
+      lastFocus = document.activeElement;
+      modal.hidden = false;
+      paint(true);
+      var closeBtn = qs(".link-modal__close", modal);
+      if (closeBtn) closeBtn.focus();
+    }
+
+    function step(delta) {
+      var ctx = carouselContext();
+      if (!ctx || ctx.slides.length < 2) return;
+      pinIndex = (ctx.index + delta + ctx.slides.length) % ctx.slides.length;
+      closePlace();
+      renderToken = "";
+      paint(true);
+    }
+
+    function askPlace(direction, from) {
+      if (isPhasePreview || saving) return;
+      pendingDirection = direction;
+      placeFrom = from;
+      renderToken = "";
+      paint(true);
+    }
+
+    function commitMerge(place) {
+      var ctx = carouselContext();
+      if (!ctx || !pendingDirection || saving || isPhasePreview) return;
+      var selected = ctx.slides[ctx.index];
+      var parent = ctx.parent;
+      var intoParent = pendingDirection === "into-parent";
+      var survivor = intoParent ? parent : selected;
+      var part = intoParent ? selected : parent;
+      if (sameRef(survivor, part)) return;
+      var next = phase1LinksClone();
+      next.merged = (next.merged || []).filter(function (row) {
+        return !sameRef(row.part, part);
+      });
+      next.merged.push({
+        survivor: refCopy(survivor),
+        part: refCopy(part),
+        place: place,
+      });
+      var partKeys = {};
+      next.merged.forEach(function (row) {
+        partKeys[linkKey(row.part)] = true;
+      });
+      var grouped = {};
+      var order = [];
+      (next.connections || []).forEach(function (connection) {
+        var parentRef = sameRef(connection.parent, part) ? refCopy(survivor) : refCopy(connection.parent);
+        if (partKeys[linkKey(parentRef)]) return;
+        var related = (connection.related || []).filter(function (child) {
+          return !sameRef(child, part) && !sameRef(child, survivor) && !sameRef(child, parentRef) && !partKeys[linkKey(child)];
+        }).map(function (child) {
+          return { file: child.file, start: Number(child.start), end: Number(child.end), why: child.why || "" };
+        });
+        if (!related.length) return;
+        var key = linkKey(parentRef);
+        if (!grouped[key]) {
+          grouped[key] = { parent: parentRef, why: connection.why || "", related: [] };
+          order.push(key);
+        }
+        related.forEach(function (child) {
+          var have = grouped[key].related.some(function (item) { return sameRef(item, child); });
+          if (!have) grouped[key].related.push(child);
+        });
+      });
+      next.connections = order.map(function (key) { return grouped[key]; });
+      var previous = phase1LinksClone();
+      phase1LinkDoc = next;
+      pinKey = "";
+      closePlace();
+      closeModal();
+      renderToken = "";
+      paint(true);
+      setBusy(true);
+      savePhase1Links().then(function (result) {
+        setBusy(false);
+        if (!result || !result.ok) {
+          phase1LinkDoc = previous;
+          pinKey = "";
+          renderToken = "";
+          paint(true);
+          return;
+        }
+        if (result.links) phase1LinkDoc = result.links;
+        pinKey = "";
+        renderToken = "";
+        paint(true);
+        phase1History.push("Merge related notes");
+      });
+    }
+
+    carousel.addEventListener("click", function (e) {
+      if (e.target.closest("[data-note-carousel-prev]")) {
+        e.preventDefault();
+        step(-1);
+        return;
+      }
+      if (e.target.closest("[data-note-carousel-next]")) {
+        e.preventDefault();
+        step(1);
+        return;
+      }
+      var mergeBtn = e.target.closest("[data-note-merge]");
+      if (mergeBtn) {
+        e.preventDefault();
+        askPlace(mergeBtn.getAttribute("data-note-merge") || "", "carousel");
+        return;
+      }
+      var placeBtn = e.target.closest("[data-note-place]");
+      if (placeBtn) {
+        e.preventDefault();
+        var choice = placeBtn.getAttribute("data-note-place") || "";
+        if (choice === "cancel") {
+          closePlace();
+          renderToken = "";
+          paint(true);
+          return;
+        }
+        commitMerge(choice);
+        return;
+      }
+      if (e.target.closest("[data-note-carousel-open]")) {
+        e.preventDefault();
+        openModal();
+      }
+    });
+
+    modal.addEventListener("click", function (e) {
+      if (e.target === modal || e.target.closest("[data-link-modal-close]")) {
+        e.preventDefault();
+        closeModal();
+        renderToken = "";
+        paint(true);
+        return;
+      }
+      var mergeBtn = e.target.closest("[data-note-merge]");
+      if (mergeBtn) {
+        e.preventDefault();
+        askPlace(mergeBtn.getAttribute("data-note-merge") || "", "modal");
+        return;
+      }
+      var placeBtn = e.target.closest("[data-note-place]");
+      if (!placeBtn) return;
+      e.preventDefault();
+      var choice = placeBtn.getAttribute("data-note-place") || "";
+      if (choice === "cancel") {
+        closePlace();
+        renderToken = "";
+        paint(true);
+        return;
+      }
+      commitMerge(choice);
+    });
+
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape") return;
+      if (placeFrom) {
+        closePlace();
+        renderToken = "";
+        paint(true);
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      if (!modal.hidden) {
+        closeModal();
+        renderToken = "";
+        paint(true);
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
+
+    var scrollScheduled = false;
+    function schedulePaint() {
+      if (scrollScheduled) return;
+      scrollScheduled = true;
+      requestAnimationFrame(function () {
+        scrollScheduled = false;
+        paint(false);
+      });
+    }
+    window.addEventListener("scroll", schedulePaint, { passive: true });
+    document.addEventListener("phase1-regions-changed", schedulePaint);
+    paint(true);
+  }
+
   function initPhase1Minimap() {
     var map = qs("[data-phase1-minimap]");
     var track = map ? qs("[data-minimap-track]", map) : null;
@@ -5594,6 +7368,12 @@
 
     var notes = phase1Sections(doc);
     var buttons = qsa("[data-minimap-note]", map);
+    if (document.querySelector("[data-phase1-file-ops]")) {
+      buttons.forEach(function (btn) {
+        btn.draggable = true;
+        if (!btn.title) btn.title = "Drag to rearrange. Click to jump to this note.";
+      });
+    }
     var dragging = false;
     var dragOffset = 0;
 
@@ -5621,6 +7401,10 @@
         }).filter(Boolean).join(" · ");
         btn.removeAttribute("title");
         btn.setAttribute("aria-label", tip || ("Note " + id));
+        if (document.querySelector("[data-phase1-file-ops]")) {
+          btn.draggable = true;
+          btn.title = "Drag to rearrange. Click to jump to this note.";
+        }
         var label = document.createElement("span");
         label.className = "minimap__note-label";
         label.textContent = id;
@@ -5725,7 +7509,7 @@
     function minimapNoteToast(section) {
       var parts = [];
       qsa(".line", section).forEach(function (line) {
-        if (line.classList.contains("line--added")) return;
+        if (line.classList.contains("line--added") || line.classList.contains("line--rewrite")) return;
         var textEl = qs(".line__text", line);
         if (!textEl) return;
         var text = String(textEl.textContent || "").replace(/\r\n|\r|\n/g, "  ");
@@ -5792,6 +7576,11 @@
     track.addEventListener("mouseleave", hideMapToast);
 
     track.addEventListener("click", function (e) {
+      if (track.getAttribute("data-suppress-click") === "1") {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       var btn = e.target.closest("[data-minimap-note]");
       if (!btn || !track.contains(btn)) return;
       var id = btn.getAttribute("data-minimap-note") || "";
@@ -5908,6 +7697,8 @@
     var panel = qs("[data-snapshots-panel]");
     var manageBtn = qs("[data-snapshots-manage]");
     var manageLabel = qs("[data-snapshots-manage-label]");
+    var aboutBtn = qs("[data-snapshots-about]");
+    var aboutText = qs("[data-snapshots-about-text]");
     var saveBtn = qs("[data-save-snapshot]");
     var dialog = qs("[data-snapshot-dialog]");
     var dialogForm = qs("[data-snapshot-dialog-form]");
@@ -5927,6 +7718,20 @@
         manageBtn.setAttribute("aria-pressed", "false");
         if (manageLabel) manageLabel.textContent = "Manage";
       }
+      if (!open && aboutText && aboutBtn) {
+        aboutText.hidden = true;
+        aboutBtn.setAttribute("aria-expanded", "false");
+      }
+    }
+
+    if (aboutBtn && aboutText) {
+      aboutBtn.addEventListener("click", function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var open = aboutText.hidden;
+        aboutText.hidden = !open;
+        aboutBtn.setAttribute("aria-expanded", open ? "true" : "false");
+      });
     }
 
     if (toggle && panel) {
@@ -6002,6 +7807,10 @@
     if (dialog) {
       qsa("[data-snapshot-dialog-cancel]", dialog).forEach(function (btn) {
         btn.addEventListener("click", closeSnapshotDialog);
+      });
+      dialog.addEventListener("click", function (e) {
+        if (dialog.hidden || e.target.closest(".snapshot-dialog__card")) return;
+        closeSnapshotDialog();
       });
       document.addEventListener("keydown", function (e) {
         if (e.key === "Escape" && !dialog.hidden) closeSnapshotDialog();
@@ -6107,6 +7916,10 @@
       "[data-thought-split]",
       "[data-thought-split-at]",
       "[data-thought-merge]",
+      "[data-thought-drag]",
+      "[data-thought-file]",
+      "[data-phase1-split-file]",
+      "[data-file-rename]",
       "[data-thought-resize]",
       "[data-idea-suggest]",
       "[data-line-suggest]",
@@ -6163,6 +7976,700 @@
       true
     );
   }
+  initPhase1FileOps();
+
+  function initPhase1FileOps() {
+    var root = qs("[data-phase1-file-ops]");
+    if (!root || isPhasePreview) return;
+    var doc = qs("[data-phase1-lines]", root);
+    var drag = null;
+
+    function currentFile() {
+      return doc ? doc.getAttribute("data-phase1-file") || "" : "";
+    }
+
+    function setStatus(text, isError) {
+      var el = qs("[data-file-ops-status]");
+      if (!el) return;
+      el.hidden = !text;
+      el.textContent = text || "";
+      el.classList.toggle("is-error", !!isError);
+    }
+
+    function migrateFileStatus(from, to) {
+      var key = "scattered-notes:file-status:" + (document.body.getAttribute("data-input-folder") || "");
+      try {
+        var saved = JSON.parse(localStorage.getItem(key) || "{}");
+        if (!saved || typeof saved !== "object" || !Object.prototype.hasOwnProperty.call(saved, from)) return;
+        saved[to] = saved[from];
+        delete saved[from];
+        localStorage.setItem(key, JSON.stringify(saved));
+      } catch (err) {}
+    }
+
+    var busy = false;
+    function commit(body) {
+      if (busy) return;
+      busy = true;
+      setStatus("Saving…", false);
+      var save = phase1History.save();
+      var pending = save && typeof save.then === "function" ? save : Promise.resolve();
+      pending.catch(function () {}).then(function () {
+        return fetch("index.php?action=phase1-files", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+      }).then(function (res) {
+        return res.json().then(function (data) {
+          return { ok: res.ok && data && data.ok, data: data || {} };
+        });
+      }).then(function (result) {
+        if (!result.ok) {
+          busy = false;
+          setStatus((result.data && result.data.error) || "Could not update files.", true);
+          return;
+        }
+        var next = (result.data && result.data.file) || "";
+        if (body.op === "rename" && next && next !== body.file) {
+          migrateFileStatus(body.file, next);
+          migrateFileOrder(body.file, next);
+          if (phase1History.migrateFile) phase1History.migrateFile(body.file, next);
+        }
+        if (body.op === "delete") {
+          forgetSidebarFile(body.file);
+          var stay = currentFile();
+          if (stay && stay !== body.file) next = stay;
+          if (!next) {
+            window.location.href = "index.php";
+            return;
+          }
+        }
+        if (!next) next = body.file || "";
+        window.location.href = "index.php?file=" + encodeURIComponent(next);
+      }).catch(function () {
+        busy = false;
+        setStatus("Could not update files.", true);
+      });
+    }
+
+    function sectionStart(section) {
+      var row = section ? qs(".thought-row", section) : null;
+      if (!row) return 0;
+      var n = parseInt(row.getAttribute("data-source-line") || "0", 10);
+      return isNaN(n) ? 0 : n;
+    }
+
+    function clearDrop() {
+      qsa(".is-drop-target, .is-drop-before, .is-drop-after", root).forEach(function (el) {
+        el.classList.remove("is-drop-target", "is-drop-before", "is-drop-after");
+      });
+    }
+
+    function startRename(row) {
+      if (!row || row.querySelector("[data-file-rename]")) return;
+      var file = row.getAttribute("data-file-nav") || "";
+      var nameEl = qs(".file-nav__name", row);
+      var open = qs(".file-nav__open", row);
+      var input = document.createElement("input");
+      input.type = "text";
+      input.className = "file-nav__rename";
+      input.setAttribute("data-file-rename", "");
+      input.value = file;
+      input.setAttribute("aria-label", "Rename " + file);
+      input.maxLength = 180;
+      if (nameEl) nameEl.hidden = true;
+      if (open) open.hidden = true;
+      row.appendChild(input);
+      row.draggable = false;
+      var done = false;
+      function finish(save) {
+        if (done) return;
+        done = true;
+        var next = input.value;
+        input.remove();
+        if (nameEl) nameEl.hidden = false;
+        if (open) open.hidden = false;
+        row.draggable = true;
+        if (!save || next.trim() === "" || next.trim() === file) return;
+        commit({ op: "rename", file: file, name: next.trim() });
+      }
+      input.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          finish(true);
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          finish(false);
+        }
+      });
+      input.addEventListener("blur", function () {
+        finish(true);
+      });
+      input.focus();
+      input.select();
+    }
+
+    function closeRearrangeMenus(except) {
+      qsa("[data-thought-rearrange-panel]", root).forEach(function (panel) {
+        if (except && panel === except) return;
+        panel.hidden = true;
+        var menu = panel.closest("[data-thought-rearrange-menu]");
+        var toggle = menu ? qs("[data-thought-rearrange]", menu) : null;
+        if (toggle) toggle.setAttribute("aria-expanded", "false");
+      });
+    }
+
+    function reorderPhase1Note(section, direction) {
+      if (!doc || !section) return;
+      var sections = qsa("section.thought", doc);
+      var index = sections.indexOf(section);
+      var targetIndex = direction === "prev" ? index - 1 : index + 1;
+      if (index < 0 || targetIndex < 0 || targetIndex >= sections.length) return;
+      var starts = sections.map(sectionStart).filter(function (n) { return n > 0; });
+      var start = sectionStart(section);
+      var from = starts.indexOf(start);
+      if (from < 0) return;
+      starts.splice(from, 1);
+      starts.splice(targetIndex, 0, start);
+      commit({ op: "reorder", file: currentFile(), starts: starts });
+    }
+
+    root.addEventListener("dblclick", function (e) {
+      var nameEl = e.target.closest(".file-nav__name");
+      if (!nameEl || !root.contains(nameEl)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      startRename(nameEl.closest("[data-file-nav]"));
+    });
+
+    root.addEventListener("click", function (e) {
+      var split = e.target.closest("[data-phase1-split-file]");
+      if (split && root.contains(split)) {
+        e.preventDefault();
+        e.stopPropagation();
+        askUserConfirm({
+          title: "Each note as its own file?",
+          message: "Every note in this file becomes a file in the sidebar. You can rename them after.",
+          confirmLabel: "Separate",
+          danger: false,
+        }).then(function (ok) {
+          if (ok) commit({ op: "split", file: currentFile() });
+        });
+        return;
+      }
+      var rearrangeToggle = e.target.closest("[data-thought-rearrange]");
+      if (rearrangeToggle && root.contains(rearrangeToggle)) {
+        if (rearrangeToggle.getAttribute("data-suppress-click") === "1") {
+          rearrangeToggle.removeAttribute("data-suppress-click");
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        var rearrangePanel = qs("[data-thought-rearrange-panel]", rearrangeToggle.parentElement);
+        var willOpenRearrange = !!(rearrangePanel && rearrangePanel.hidden);
+        closeRearrangeMenus(willOpenRearrange ? rearrangePanel : null);
+        qsa("[data-thought-merge-panel]", root).forEach(function (panel) {
+          panel.hidden = true;
+          var menu = panel.closest("[data-thought-merge-menu]");
+          var toggle = menu ? qs("[data-thought-merge-toggle]", menu) : null;
+          if (toggle) toggle.setAttribute("aria-expanded", "false");
+        });
+        if (rearrangePanel) rearrangePanel.hidden = !willOpenRearrange;
+        rearrangeToggle.setAttribute("aria-expanded", willOpenRearrange ? "true" : "false");
+        return;
+      }
+      var reorderBtn = e.target.closest("[data-thought-reorder]");
+      if (reorderBtn && root.contains(reorderBtn)) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeRearrangeMenus();
+        if (reorderBtn.disabled) return;
+        reorderPhase1Note(reorderBtn.closest("section.thought"), reorderBtn.getAttribute("data-thought-reorder") || "");
+        return;
+      }
+      var own = e.target.closest("[data-thought-file]");
+      if (!own || !root.contains(own)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      var section = own.closest("section.thought");
+      var start = sectionStart(section);
+      if (!start) return;
+      askUserConfirm({
+        title: "Move this note into its own file?",
+        message: "It will show up in the sidebar. The rest of this file stays here.",
+        confirmLabel: "Own file",
+        danger: false,
+      }).then(function (ok) {
+        if (ok) commit({ op: "extract", file: currentFile(), start: start });
+      });
+    }, true);
+
+    root.addEventListener("dragstart", function (e) {
+      var rearrangeHandle = e.target.closest("[data-thought-rearrange]");
+      if (rearrangeHandle && root.contains(rearrangeHandle)) {
+        var rearrangeSection = rearrangeHandle.closest("section.thought");
+        var rearrangeStart = sectionStart(rearrangeSection);
+        if (!rearrangeStart) {
+          e.preventDefault();
+          return;
+        }
+        drag = { kind: "note", file: currentFile(), start: rearrangeStart };
+        rearrangeHandle.setAttribute("data-suppress-click", "1");
+        e.dataTransfer.setData("text/plain", "note");
+        e.dataTransfer.effectAllowed = "move";
+        if (rearrangeSection) rearrangeSection.classList.add("is-dragging");
+        return;
+      }
+      var mapNote = e.target.closest("[data-minimap-note]");
+      if (mapNote && root.contains(mapNote)) {
+        var mapId = mapNote.getAttribute("data-minimap-note") || "";
+        var mapSection = mapId && doc ? qs('[data-thought="' + mapId.replace(/"/g, "") + '"]', doc) : null;
+        var mapStart = sectionStart(mapSection);
+        if (!mapStart) {
+          e.preventDefault();
+          return;
+        }
+        drag = { kind: "note", file: currentFile(), start: mapStart };
+        var track = qs("[data-minimap-track]", root);
+        if (track) track.setAttribute("data-suppress-click", "1");
+        e.dataTransfer.setData("text/plain", "note");
+        e.dataTransfer.effectAllowed = "move";
+        mapNote.classList.add("is-dragging");
+        return;
+      }
+      var move = e.target.closest("[data-thought-drag]");
+      if (move && root.contains(move)) {
+        if (e.target.closest("button, a, input, textarea")) {
+          e.preventDefault();
+          return;
+        }
+        var section = move.closest("section.thought");
+        var start = sectionStart(section);
+        if (!start) {
+          e.preventDefault();
+          return;
+        }
+        drag = { kind: "note", file: currentFile(), start: start };
+        e.dataTransfer.setData("text/plain", "note");
+        e.dataTransfer.effectAllowed = "move";
+        if (section) section.classList.add("is-dragging");
+        return;
+      }
+      var row = e.target.closest("[data-file-nav]");
+      if (!row || !root.contains(row) || e.target.closest("[data-file-rename], [data-file-status]")) return;
+      drag = { kind: fileOrderMode ? "file-order" : "file", file: row.getAttribute("data-file-nav") || "" };
+      if (!drag.file) return;
+      e.dataTransfer.setData("text/plain", drag.file);
+      e.dataTransfer.effectAllowed = "move";
+      row.classList.add("is-dragging");
+    });
+
+    root.addEventListener("dragover", function (e) {
+      if (!drag) return;
+      var row = e.target.closest("[data-file-nav]");
+      var section = e.target.closest("section.thought");
+      clearDrop();
+      if (drag.kind === "file-order" && row && row.getAttribute("data-file-nav") !== drag.file) {
+        e.preventDefault();
+        var orderRect = row.getBoundingClientRect();
+        row.classList.add(e.clientY < orderRect.top + orderRect.height / 2 ? "is-drop-before" : "is-drop-after");
+        return;
+      }
+      if (drag.kind === "file" && row && row.getAttribute("data-file-nav") !== drag.file) {
+        e.preventDefault();
+        row.classList.add("is-drop-target");
+        return;
+      }
+      if (drag.kind === "note" && row && row.getAttribute("data-file-nav") !== drag.file) {
+        e.preventDefault();
+        row.classList.add("is-drop-target");
+        return;
+      }
+      if (drag.kind === "note" && section && doc && doc.contains(section) && sectionStart(section) !== drag.start) {
+        e.preventDefault();
+        var rect = section.getBoundingClientRect();
+        section.classList.add(e.clientY < rect.top + rect.height / 2 ? "is-drop-before" : "is-drop-after");
+        return;
+      }
+      var mapNote = e.target.closest("[data-minimap-note]");
+      if (drag.kind === "note" && mapNote && root.contains(mapNote)) {
+        var mapId = mapNote.getAttribute("data-minimap-note") || "";
+        var mapSection = mapId && doc ? qs('[data-thought="' + mapId.replace(/"/g, "") + '"]', doc) : null;
+        if (!mapSection || sectionStart(mapSection) === drag.start) return;
+        e.preventDefault();
+        var mapRect = mapNote.getBoundingClientRect();
+        mapNote.classList.add(e.clientY < mapRect.top + mapRect.height / 2 ? "is-drop-before" : "is-drop-after");
+      }
+    });
+
+    root.addEventListener("drop", function (e) {
+      if (!drag) return;
+      var kind = drag.kind;
+      var fromFile = drag.file;
+      var start = drag.start;
+      var row = e.target.closest("[data-file-nav]");
+      var section = e.target.closest("section.thought");
+      var mapNote = e.target.closest("[data-minimap-note]");
+      var dropRect = null;
+      if (mapNote && doc) {
+        var mapId = mapNote.getAttribute("data-minimap-note") || "";
+        section = mapId ? qs('[data-thought="' + mapId.replace(/"/g, "") + '"]', doc) : null;
+        dropRect = mapNote.getBoundingClientRect();
+      } else if (section) {
+        dropRect = section.getBoundingClientRect();
+      }
+      clearDrop();
+      drag = null;
+      qsa(".is-dragging", root).forEach(function (el) { el.classList.remove("is-dragging"); });
+      if (kind === "file-order" && row) {
+        var orderName = row.getAttribute("data-file-nav") || "";
+        if (!orderName || orderName === fromFile) return;
+        e.preventDefault();
+        var orderDrop = row.getBoundingClientRect();
+        placeFileInOrder(fromFile, orderName, e.clientY >= orderDrop.top + orderDrop.height / 2);
+        return;
+      }
+      if (kind === "file" && row) {
+        var into = row.getAttribute("data-file-nav") || "";
+        if (!into || into === fromFile) return;
+        e.preventDefault();
+        askUserConfirm({
+          title: "Merge these files?",
+          message: "Notes from " + fromFile + " will be added to the end of " + into + ".",
+          confirmLabel: "Merge",
+          danger: false,
+        }).then(function (ok) {
+          if (ok) commit({ op: "merge", file: fromFile, into: into });
+        });
+        return;
+      }
+      if (kind === "note" && row) {
+        var to = row.getAttribute("data-file-nav") || "";
+        if (!to || to === fromFile) return;
+        e.preventDefault();
+        commit({ op: "move", file: fromFile, start: start, to: to });
+        return;
+      }
+      if (kind !== "note" || !section || !doc || !doc.contains(section)) return;
+      e.preventDefault();
+      var starts = qsa("section.thought", doc).map(sectionStart).filter(function (n) { return n > 0; });
+      var from = starts.indexOf(start);
+      if (from < 0) return;
+      starts.splice(from, 1);
+      var target = sectionStart(section);
+      var at = starts.indexOf(target);
+      if (at < 0) return;
+      var rect = dropRect || section.getBoundingClientRect();
+      if (e.clientY >= rect.top + rect.height / 2) at += 1;
+      starts.splice(at, 0, start);
+      commit({ op: "reorder", file: fromFile, starts: starts });
+    });
+
+    root.addEventListener("dragend", function () {
+      drag = null;
+      clearDrop();
+      qsa(".is-dragging", root).forEach(function (el) { el.classList.remove("is-dragging"); });
+      var track = qs("[data-minimap-track]", root);
+      if (track && track.getAttribute("data-suppress-click") === "1") {
+        setTimeout(function () {
+          track.removeAttribute("data-suppress-click");
+        }, 0);
+      }
+    });
+
+    var fileMenuFile = "";
+
+    function fileOrderKey() {
+      return "scattered-notes:file-order:" + (document.body.getAttribute("data-input-folder") || "");
+    }
+
+    function readFileOrder() {
+      try {
+        var order = JSON.parse(localStorage.getItem(fileOrderKey()) || "[]");
+        return Array.isArray(order) ? order : [];
+      } catch (err) {
+        return [];
+      }
+    }
+
+    function writeFileOrder(names) {
+      try {
+        localStorage.setItem(fileOrderKey(), JSON.stringify(names));
+      } catch (err) {}
+    }
+
+    function fileListItems() {
+      var list = qs("[data-file-nav-scroll]");
+      if (!list) return [];
+      return qsa(":scope > li", list);
+    }
+
+    function fileNameFromItem(li) {
+      var row = li ? qs("[data-file-nav]", li) : null;
+      return row ? row.getAttribute("data-file-nav") || "" : "";
+    }
+
+    function saveFileOrderFromDom() {
+      writeFileOrder(fileListItems().map(fileNameFromItem).filter(Boolean));
+    }
+
+    function migrateFileOrder(from, to) {
+      var order = readFileOrder();
+      if (!order.length) return;
+      writeFileOrder(order.map(function (name) { return name === from ? to : name; }));
+    }
+
+    function forgetSidebarFile(name) {
+      var order = readFileOrder();
+      if (order.length) writeFileOrder(order.filter(function (item) { return item !== name; }));
+      var key = "scattered-notes:file-status:" + (document.body.getAttribute("data-input-folder") || "");
+      try {
+        var saved = JSON.parse(localStorage.getItem(key) || "{}");
+        if (saved && typeof saved === "object" && Object.prototype.hasOwnProperty.call(saved, name)) {
+          delete saved[name];
+          localStorage.setItem(key, JSON.stringify(saved));
+        }
+      } catch (err) {}
+    }
+
+    var fileOrderMode = false;
+
+    function placeFileInOrder(name, targetName, after) {
+      var list = qs("[data-file-nav-scroll]");
+      if (!list || !name || !targetName || name === targetName) return;
+      var items = fileListItems();
+      var moving = null;
+      var target = null;
+      items.forEach(function (li) {
+        var itemName = fileNameFromItem(li);
+        if (itemName === name) moving = li;
+        if (itemName === targetName) target = li;
+      });
+      if (!moving || !target || moving === target) return;
+      if (after) list.insertBefore(moving, target.nextSibling);
+      else list.insertBefore(moving, target);
+      saveFileOrderFromDom();
+    }
+
+    function ensureReorderBar() {
+      var bar = qs("[data-file-reorder-bar]", root);
+      if (bar) return bar;
+      var list = qs("[data-file-nav-scroll]", root);
+      if (!list || !list.parentNode) return null;
+      bar = document.createElement("div");
+      bar.className = "file-nav__reorder";
+      bar.setAttribute("data-file-reorder-bar", "");
+      bar.hidden = true;
+      bar.innerHTML = "<span>Drag files into the order you want.</span><button type=\"button\" data-file-reorder-done>Done</button>";
+      list.parentNode.insertBefore(bar, list);
+      return bar;
+    }
+
+    function setFileOrderMode(on) {
+      fileOrderMode = !!on;
+      var nav = qs(".file-nav", root);
+      if (nav) nav.classList.toggle("is-reordering", fileOrderMode);
+      var bar = ensureReorderBar();
+      if (bar) bar.hidden = !fileOrderMode;
+      if (!fileOrderMode) clearDrop();
+    }
+
+    function menuItem(label, icon) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "file-menu__item";
+      button.setAttribute("role", "menuitem");
+      if (icon) button.appendChild(icon);
+      var text = document.createElement("span");
+      text.textContent = label;
+      button.appendChild(text);
+      return button;
+    }
+
+    var fileMenu = document.createElement("div");
+    fileMenu.className = "file-menu";
+    fileMenu.setAttribute("data-file-menu", "");
+    fileMenu.setAttribute("role", "menu");
+    fileMenu.hidden = true;
+    var mergeBranch = menuItem("Merge into another file", uiIcon("merge"));
+    mergeBranch.setAttribute("data-file-menu-branch", "merge");
+    mergeBranch.setAttribute("aria-expanded", "false");
+    var mergeList = document.createElement("div");
+    mergeList.className = "file-menu__sub";
+    mergeList.setAttribute("data-file-menu-sub", "merge");
+    mergeList.hidden = true;
+    var rearrangeFile = menuItem("Rearrange", uiIcon("reorder"));
+    rearrangeFile.setAttribute("data-file-menu-rearrange", "");
+    rearrangeFile.title = "Drag files into a new order";
+    var renameFile = menuItem("Rename", uiIcon("rename"));
+    renameFile.setAttribute("data-file-menu-rename", "");
+    var deleteFile = menuItem("Delete", uiIcon("trash"));
+    deleteFile.classList.add("file-menu__item--danger");
+    deleteFile.setAttribute("data-file-menu-delete", "");
+    fileMenu.appendChild(renameFile);
+    fileMenu.appendChild(mergeBranch);
+    fileMenu.appendChild(mergeList);
+    fileMenu.appendChild(rearrangeFile);
+    fileMenu.appendChild(deleteFile);
+    document.body.appendChild(fileMenu);
+
+    function closeFileMenu() {
+      fileMenu.hidden = true;
+      fileMenuFile = "";
+      mergeList.hidden = true;
+      mergeBranch.setAttribute("aria-expanded", "false");
+    }
+
+    function placeFileMenu(x, y) {
+      fileMenu.hidden = false;
+      fileMenu.style.left = x + "px";
+      fileMenu.style.top = y + "px";
+      var rect = fileMenu.getBoundingClientRect();
+      var left = x;
+      var top = y;
+      if (rect.right > window.innerWidth - 8) left = Math.max(8, window.innerWidth - rect.width - 8);
+      if (rect.bottom > window.innerHeight - 8) top = Math.max(8, window.innerHeight - rect.height - 8);
+      fileMenu.style.left = left + "px";
+      fileMenu.style.top = top + "px";
+    }
+
+    function fillMergeTargets(name) {
+      mergeList.innerHTML = "";
+      var others = [];
+      qsa("[data-file-nav]").forEach(function (row) {
+        var file = row.getAttribute("data-file-nav") || "";
+        if (file && file !== name) others.push(file);
+      });
+      mergeBranch.disabled = others.length === 0;
+      others.forEach(function (file) {
+        var button = menuItem(file, uiIcon("file"));
+        button.title = file;
+        button.addEventListener("click", function () {
+          var from = fileMenuFile;
+          closeFileMenu();
+          askUserConfirm({
+            title: "Merge into this file?",
+            message: "Notes from " + from + " will be added to the end of " + file + ".",
+            confirmLabel: "Merge",
+            danger: false,
+          }).then(function (ok) {
+            if (ok) commit({ op: "merge", file: from, into: file });
+          });
+        });
+        mergeList.appendChild(button);
+      });
+    }
+
+    function openFileMenu(name, x, y) {
+      fileMenuFile = name;
+      mergeList.hidden = true;
+      mergeBranch.setAttribute("aria-expanded", "false");
+      fillMergeTargets(name);
+      rearrangeFile.disabled = fileListItems().length < 2;
+      placeFileMenu(x, y);
+    }
+
+    function toggleFileSub(which) {
+      if (which !== "merge" || mergeBranch.disabled) return;
+      var openMerge = mergeList.hidden;
+      mergeList.hidden = !openMerge;
+      mergeBranch.setAttribute("aria-expanded", openMerge ? "true" : "false");
+      placeFileMenu(parseFloat(fileMenu.style.left) || 0, parseFloat(fileMenu.style.top) || 0);
+    }
+
+    fileMenu.addEventListener("click", function (e) {
+      e.stopPropagation();
+      var branch = e.target.closest("[data-file-menu-branch]");
+      if (branch && fileMenu.contains(branch)) {
+        if (branch.disabled) return;
+        toggleFileSub(branch.getAttribute("data-file-menu-branch"));
+        return;
+      }
+      var rearrange = e.target.closest("[data-file-menu-rearrange]");
+      if (rearrange && fileMenu.contains(rearrange)) {
+        if (rearrange.disabled) return;
+        closeFileMenu();
+        setFileOrderMode(true);
+        var list = qs("[data-file-nav-scroll]", root);
+        if (list) list.scrollIntoView({ block: "nearest" });
+        return;
+      }
+      var rename = e.target.closest("[data-file-menu-rename]");
+      if (rename && fileMenu.contains(rename)) {
+        var renameName = fileMenuFile;
+        var renameRow = null;
+        qsa("[data-file-nav]", root).forEach(function (row) {
+          if ((row.getAttribute("data-file-nav") || "") === renameName) renameRow = row;
+        });
+        closeFileMenu();
+        if (renameRow) startRename(renameRow);
+        return;
+      }
+      var remove = e.target.closest("[data-file-menu-delete]");
+      if (remove && fileMenu.contains(remove)) {
+        var name = fileMenuFile;
+        closeFileMenu();
+        askUserConfirm({
+          title: "Delete this file?",
+          message: name + " and its notes will be removed from this project.",
+          confirmLabel: "Delete",
+          danger: true,
+        }).then(function (ok) {
+          if (ok) commit({ op: "delete", file: name });
+        });
+      }
+    });
+
+    root.addEventListener("contextmenu", function (e) {
+      var row = e.target.closest("[data-file-nav]");
+      if (!row || !root.contains(row) || e.target.closest("[data-file-rename]")) return;
+      e.preventDefault();
+      openFileMenu(row.getAttribute("data-file-nav") || "", e.clientX, e.clientY);
+    });
+
+    document.addEventListener("click", function (e) {
+      if (!e.target.closest("[data-thought-rearrange-menu]")) closeRearrangeMenus();
+      if (fileMenu.hidden || fileMenu.contains(e.target)) return;
+      closeFileMenu();
+    });
+
+    root.addEventListener("click", function (e) {
+      if (e.target.closest("[data-file-reorder-done]")) {
+        e.preventDefault();
+        setFileOrderMode(false);
+        return;
+      }
+      if (!fileOrderMode) return;
+      var link = e.target.closest(".file-nav__open");
+      if (!link || !root.contains(link)) return;
+      e.preventDefault();
+      e.stopPropagation();
+    }, true);
+
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape") return;
+      if (fileOrderMode) {
+        setFileOrderMode(false);
+        e.preventDefault();
+        return;
+      }
+      var rearrangeOpen = qs("[data-thought-rearrange-panel]:not([hidden])", root);
+      if (rearrangeOpen) {
+        closeRearrangeMenus();
+        e.preventDefault();
+        return;
+      }
+      if (fileMenu.hidden) return;
+      closeFileMenu();
+    });
+
+    var fileScroller = qs("[data-file-nav-scroll]");
+    if (fileScroller) fileScroller.addEventListener("scroll", closeFileMenu, { passive: true });
+  }
+
 })();
 
 // Original note viewer: source refs on cards open the raw note file with the
@@ -6326,7 +8833,7 @@
     }
     if (e.target.closest("[data-source-minimize]")) {
       minimize();
-    } else if (e.target.closest("[data-source-close]")) {
+    } else if (e.target === modal || e.target.closest("[data-source-close]")) {
       closeModal();
     }
   });
@@ -6359,4 +8866,5 @@
     if (!modal.hidden) minimize();
     else if (dockPanel && !dockPanel.hidden) setDockOpen(false);
   });
+
 })();

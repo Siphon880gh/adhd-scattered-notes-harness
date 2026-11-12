@@ -11,7 +11,7 @@ For ADHD minds that jot notes everywhere in real time-and wishes to turn the mes
 
 A Cursor / Claude Code harness for turning a folder of ad-hoc notes into grouped tasks and reference knowledge—without losing detail.
 
-The PHP app is an **artifact container**. The skill does the heavy organizing in Cursor or Claude Code and writes artifacts next to your notes. You open `index.php` to review them, make light Phase 2 adjustments in the browser (move / tag / reorder / Suggest / green-check — saved into `phase2.json` or `phase2-suggestions.md`), then return to the chat for merges, fidelity fixes, or to lock Phase 3. Phase 2 already puts area tags on each card and in the Filter bar. Phase 3 locks review controls and is mainly **filter + Copy** into your permanent notes app.
+The PHP app is an **artifact container**. The skill does the heavy organizing in Cursor or Claude Code and writes phase files in `artifacts/` inside the inputs folder, next to `attachments/`. You open `index.php` to review them, make light Phase 2 adjustments in the browser (move / tag / reorder / Suggest / green-check — saved into `artifacts/phase2.json` or `artifacts/phase2-suggestions.md`), then return to the chat for merges, fidelity fixes, or to lock Phase 3. Phase 2 already puts area tags on each card and in the Filter bar. Phase 3 locks review controls and is mainly **filter + Copy** into your permanent notes app.
 
 The newer version is packed with more ways to organize your scattered ideas: colored note regions, a map of the whole file, Split and Merge when a boundary is wrong, and a Projects menu so folders such as `inputs/sort-scattered` and `inputs/sample` stay separate.
 
@@ -33,7 +33,7 @@ See also: [README-Tips-How your scattered notes should be.md](README-Tips-How%20
 |-------|------|
 | `.agents/skills/scattered-notes` | Agent skill: pick folder, write artifacts, update config |
 | `app.config.json` | Points the app at one `inputs/` folder and the active phase |
-| `index.php` | Phase 1 reviewer + Phase 2/3 interactive organizer (saves into `phase2.json`) |
+| `index.php` | Phase 1 reviewer + Phase 2/3 interactive organizer (saves into `artifacts/phase2.json`) |
 
 Each folder under `inputs/` is a separate project. Use **Projects** in the app header to switch (for example `inputs/sort-scattered` and `inputs/sample`). That writes `app.config.json` and restores the phase that project was last on. Snapshots stay available from either project. The skill can also point the file at a folder.
 
@@ -62,6 +62,12 @@ Instead of copying files in, make the note public in the app and paste the https
 
 The skill saves the note under `inputs/{name}/`, downloads each image into `attachments/`, and links it with `![caption](attachments/01-name.jpg)`. You do not place the image files yourself.
 
+## UpNote HTML export
+
+UpNote can also export many notes at once. The folder is named like `UpNote_2026-11-10_18-17-09`. It contains one `.html` file per note, a `Files` folder of images, and `styles.css`. Give that folder’s path to the skill (a `.zip` of the same folder is fine).
+
+The skill writes one markdown note per HTML file under `inputs/{name}/` and copies the images into `attachments/`. `styles.css` is not a note.
+
 ## Input layout
 
 ```
@@ -72,12 +78,15 @@ inputs/
     note-one.md
     random-thought.txt
     photo.png                    # optional; linked as ![caption](photo.png) or ![[photo.png]]
-    attachments/                 # images downloaded from a public Evernote or UpNote note
-    phase1.json              # uncertain marks + YouTube descriptors
-    phase1-suggestions.md    # optional: shorthand, enrichment, whole-idea, and per-line Suggest notes
-    phase1-regions.md        # optional: your Split / Merge corrections to note boundaries
-    phase2.json              # organized notes + blame map + tags (Phase 2/3)
-    phase2-suggestions.md    # optional: your Suggest notes for the next Phase 2 pass
+    attachments/                 # images from a public Evernote or UpNote note, or from an UpNote HTML export
+    artifacts/                   # phase files, so a note can use the same filename
+      phase1.json              # uncertain marks + YouTube descriptors
+      phase1-suggestions.md    # optional: shorthand, enrichment, whole-idea, and per-line Suggest notes. Say "process the suggestions" in chat to rewrite them during Phase 1
+      phase1-regions.md        # optional: your Split / Merge corrections to note boundaries
+      phase1-links.md          # related notes, plus merges confirmed in the preview
+      phase2.json              # organized notes + blame map + tags (Phase 2/3)
+      phase2-suggestions.md    # optional: your Suggest notes. Say "process the suggestions" in chat to rewrite them during Phase 2
+      undo-journal.json        # Undo More history
 ```
 
 `app.config.json`:
@@ -101,7 +110,7 @@ inputs/
 
 The skill reads the app-wide `shorthands.md` (project root) first, then marks unclear symbols and shorthand. YouTube links get a green “added” descriptor (title / what the video is about) inferred from the video’s title, description, and comments—no watching required.
 
-Review marks in `index.php`. Explain shorthand in the agent chat; the skill updates root `shorthands.md` and refreshes `phase1.json`. Reload the app to see updates.
+Review marks in `index.php`. Explain shorthand in the agent chat, or write a Suggest note and say **process the suggestions**. The skill rewrites what you suggested and stays in Phase 1: shorthand goes into root `shorthands.md`, and a wording change shows as a green **new** line above the original. Reload the app to see updates. A note that only says how to group an idea waits for Phase 2.
 
 The same screen numbers each distinct note and shows the whole file on a map at the right. A divider (`---`, `<hr>`, `***`, or two blank lines) starts a candidate note; the skill decides whether that is a new idea or a section of the same article. A file with no divider is split on single blank lines. Neighboring notes never share a color.
 
@@ -111,29 +120,29 @@ If the AI’s boundary is wrong:
 - **Merge up** or **Merge down** — those notes are one idea
 - **Delete** — that idea leaves every phase. Undo on the page brings it back. After a reload, **Restore** under Deleted puts it back in Phase 1. Phase 2 and Phase 3 have **Delete** on each card, and in Notebook. Deleting a snapshot card removes it from that snapshot only.
 
-Colors are reassigned automatically. The edit is saved to `phase1-regions.md`. The skill reads that file before it groups notes and does not throw the correction away. Putting the boundary back removes the saved edit.
+Colors are reassigned automatically. The edit is saved to `artifacts/phase1-regions.md`. The skill reads that file before it groups notes and does not throw the correction away. Putting the boundary back removes the saved edit.
 
 ### Phase 2 — sort notes and review tags
 
-When Phase 1 is done, the skill groups notes into **Scattered**, **Reference**, and **Articles** (stored in `phase2.json` as `tasks`, `reference`, and `articleCandidates`). Every card is written for you to read later: a short heading (added when the note had none) and a sentence or short paragraph that says what the idea is, then your original lines. Every source line is accounted for in a blame map so details do not disappear silently.
+When Phase 1 is done, the skill groups notes into **Scattered**, **Reference**, and **Articles** (stored in `artifacts/phase2.json` as `tasks`, `reference`, and `articleCandidates`). Every card is written for you to read later: a short heading (added when the note had none) and a sentence or short paragraph that says what the idea is, then your original lines. Every source line is accounted for in a blame map so details do not disappear silently.
 
 Visit the web app and check that things are properly organized. In the app you can:
 
 - **Move** items between Scattered / Reference / Articles (Move dropdown on each card)
-- **Green-check** items as you review them (circle next to the title; saved into `phase2.json`)
-- **Suggest** on any card (and on each section header: Scattered / Reference / Articles) — tell the AI how to change a note or a whole section (rewrite, merge, move, tagging, heading style, ordering); saved to `phase2-suggestions.md` for the next pass
+- **Green-check** items as you review them (circle next to the title; saved into `artifacts/phase2.json`)
+- **Suggest** on any card (and on each section header: Scattered / Reference / Articles) — tell the AI how to change a note or a whole section (rewrite, merge, move, tagging, heading style, ordering). Saved to `artifacts/phase2-suggestions.md`. Then say **process the suggestions** in chat. The skill rewrites what you suggested and stays in Phase 2
 - **Tags** are already on each card and in the **Filter** bar. Add, remove, or rename one on the right if it is wrong.
 - **Collapse / expand** each panel from its header
 - **Rearrange** items inside a panel: click the ↔ icon, drag cards, then release (or click ↔ again) to finish — order is saved
 - Open original notes with per-line accounting via the hamburger (**B** toggles that sidebar open/closed)
 
-Panel moves/tags POST to `index.php?action=save-phase2` (`phase2.json`). Suggest notes POST to `index.php?action=save-suggestions` (`phase2-suggestions.md`). Return to chat for merges, fidelity fixes, or to start Phase 3 — the skill reads your suggestions when revising Phase 2.
+Panel moves/tags POST to `index.php?action=save-phase2` (`artifacts/phase2.json`). Suggest notes POST to `index.php?action=save-suggestions` (`artifacts/phase2-suggestions.md`). Say **process the suggestions** in chat and the skill rewrites what you suggested, still in Phase 2. Say Phase 2 looks good when you want Phase 3.
 
 ### Phase 3 — filter and copy into your notes
 
 Phase 2 already tags every card by area and writes a `filterLayout` that groups related tags with dividers between major areas. Tags can chunk up/down an idea (supercategory / category / subcategory); an item may have more than one tag. Spaces in tags are fine; prefer short phrases over long ones.
 
-When Phase 2 looks good, the skill applies any pending `phase2-suggestions.md` notes, re-reads `phase2.json` (including browser edits), keeps the tags you already set, and only fills an item that is still untagged. User-added tags are preserved and merged.
+When Phase 2 looks good, the skill applies any pending `artifacts/phase2-suggestions.md` notes, re-reads `artifacts/phase2.json` (including browser edits), keeps the tags you already set, and only fills an item that is still untagged. User-added tags are preserved and merged.
 
 Refresh the app: **Suggest** and green-check are off. Filter by tag and **Copy** cards (or whole panels) into your permanent notes app. Tag/move tweaks still save; return to chat only if you need tag refinements.
 
@@ -164,7 +173,7 @@ Anyone who captures thoughts in bursts and organizes later—or never quite gets
 
 ### Phase 1 — distinct ideas, and a map of the whole file
 
-Open a batch in the app and each note is its own colored region, numbered with the source line range. Here `inputs/sort-scattered` is 54 notes, drawn from divider lines such as `---`. The skill then decides which of those are a new idea and which are a section of the same article. The counts along the top — Files, Uncertain, YouTube, Links, Blocked — open a list; click a row and the page jumps to that line. The strip on the right is the whole file, one band per note, so a long dump stays visible at once. Click the colored edge to suggest a change for that whole idea, or click a line to suggest a change for that line’s text; both are saved for the next phase. **Suggest** also sits on a shorthand flag and on a green YouTube or link line.
+Open a batch in the app and each note is its own colored region, numbered with the source line range. Here `inputs/sort-scattered` is 54 notes, drawn from divider lines such as `---`. The skill then decides which of those are a new idea and which are a section of the same article. The counts along the top — Files, Uncertain, YouTube, Links, Blocked — open a list; click a row and the page jumps to that line. The strip on the right is the whole file, one band per note, so a long dump stays visible at once. Click the colored edge to suggest a change for that whole idea, or click a line to suggest a change for that line’s text. Then say **process the suggestions** in chat. The skill rewrites what you suggested during Phase 1. **Suggest** also sits on a shorthand flag and on a green YouTube, link, or image line.
 
 If the boundary is wrong, **Split** a region that is really two ideas, or **Merge up** / **Merge down** when two regions are the same idea. **Delete** removes an idea you do not want; **Restore** brings it back in Phase 1. Colors are reassigned so two notes in a row never share one. **Projects** in the header switches to another folder and restores that project’s phase. Snapshots, saved from Phase 3, stay available from either project.
 
@@ -178,7 +187,7 @@ In Cursor or Claude Code, ask to use the scattered-notes skill. The agent lists 
 
 ### 2. Phase 1 artifacts land in the batch folder
 
-The skill writes `phase1.json` (uncertain marks, YouTube descriptors) and points you at the PHP app to review—or you can tell it Phase 1 looks good and to continue.
+The skill writes `artifacts/phase1.json` (uncertain marks, YouTube descriptors) and points you at the PHP app to review—or you can tell it Phase 1 looks good and to continue.
 
 ![Phase 1 artifacts in the editor](assets/screenshots/a2.png)
 
@@ -202,7 +211,7 @@ Marks can repeat across files (e.g. `WTF` in `random.txt` linked to the same tok
 
 ### 6. Advance to Phase 2 in chat
 
-Back in the agent chat, ask to proceed to Phase 2. The skill writes `phase2.json` and sets `app.config.json` to phase 2.
+Back in the agent chat, ask to proceed to Phase 2. The skill writes `artifacts/phase2.json` and sets `app.config.json` to phase 2.
 
 ![Proceed to Phase 2 in chat](assets/screenshots/e.png)
 
@@ -220,7 +229,7 @@ Use the hamburger (or **B**) to open or close original notes. Each source line s
 
 ### 9. Phase 2 — suggest at the group level
 
-On a section header (Scattered / Reference / Articles), click **Suggest** and tell the AI how to change every note in that group—for example, heading style, ordering, or tagging. The note is saved to `phase2-suggestions.md` for the next pass.
+On a section header (Scattered / Reference / Articles), click **Suggest** and tell the AI how to change every note in that group—for example, heading style, ordering, or tagging. The note is saved to `artifacts/phase2-suggestions.md`. Say **process the suggestions** in chat. The skill rewrites what you suggested and stays in Phase 2.
 
 ![Phase 2: giving group-level Suggest instructions](assets/screenshots/suggest-section-2.png)
 

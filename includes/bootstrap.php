@@ -354,7 +354,7 @@ function infer_project_phase(string $folder): int
     if (!is_dir($dir)) {
         return 1;
     }
-    $phase2 = load_json_file($dir . '/phase2.json');
+    $phase2 = load_json_file(artifact_path($dir, 'phase2.json'));
     if (!is_array($phase2)) {
         return 1;
     }
@@ -519,6 +519,41 @@ function input_dir(string $folder): string
 }
 
 /**
+ * Phase files live here so a note can use the same filename.
+ */
+function artifacts_dir(string $dir): string
+{
+    return $dir . '/artifacts';
+}
+
+function ensure_artifacts_dir(string $dir): bool
+{
+    $path = artifacts_dir($dir);
+    if (is_dir($path)) {
+        return true;
+    }
+
+    return mkdir($path, 0775, true) || is_dir($path);
+}
+
+function artifact_path(string $dir, string $name): string
+{
+    return artifacts_dir($dir) . '/' . $name;
+}
+
+/**
+ * @param array<string, mixed> $data
+ */
+function save_artifact_json(string $dir, string $name, array $data): bool
+{
+    if (!ensure_artifacts_dir($dir)) {
+        return false;
+    }
+
+    return save_json_file(artifact_path($dir, $name), $data);
+}
+
+/**
  * @return list<string>
  */
 function list_note_files(string $dir): array
@@ -529,14 +564,14 @@ function list_note_files(string $dir): array
 
     $skip = [
         'shorthands.md' => true,
-        'phase2-suggestions.md' => true,
-        'phase1-suggestions.md' => true,
-        'phase1-regions.md' => true,
     ];
     $files = [];
 
     foreach (scandir($dir) ?: [] as $name) {
         if ($name === '.' || $name === '..') {
+            continue;
+        }
+        if ($name === 'attachments' || $name === 'artifacts') {
             continue;
         }
         if (isset($skip[$name])) {
@@ -1977,7 +2012,7 @@ function apply_phase1_url_paste(array $phase1, string $file, int $lineN, string 
 
 function phase2_suggestions_path(string $dir): string
 {
-    return $dir . '/phase2-suggestions.md';
+    return artifact_path($dir, 'phase2-suggestions.md');
 }
 
 /**
@@ -2180,12 +2215,16 @@ function save_phase2_suggestions(string $dir, array $data): bool
         return true;
     }
 
+    if (!ensure_artifacts_dir($dir)) {
+        return false;
+    }
+
     return file_put_contents($path, $md) !== false;
 }
 
 function phase1_suggestions_path(string $dir): string
 {
-    return $dir . '/phase1-suggestions.md';
+    return artifact_path($dir, 'phase1-suggestions.md');
 }
 
 /**
@@ -2381,17 +2420,17 @@ function parse_phase1_suggestions_md(string $raw): array
             $section = 'shorthand:' . phase1_shorthand_key($m[1]);
             continue;
         }
-        if (preg_match('/^##\s+Enrichment:\s*(\S+)\s*$/i', $line, $m)) {
+        if (preg_match('/^##\s+Enrichment:\s*(.+?)\s*$/i', $line, $m)) {
             $flush();
             $section = 'enrichment:' . trim($m[1]);
             continue;
         }
-        if (preg_match('/^##\s+Idea:\s*(\S+)\s*$/i', $line, $m)) {
+        if (preg_match('/^##\s+Idea:\s*(.+?)\s*$/i', $line, $m)) {
             $flush();
             $section = 'idea:' . trim($m[1]);
             continue;
         }
-        if (preg_match('/^##\s+Line:\s*(\S+)\s*$/i', $line, $m)) {
+        if (preg_match('/^##\s+Line:\s*(.+?)\s*$/i', $line, $m)) {
             $flush();
             $section = 'line:' . trim($m[1]);
             continue;
@@ -2490,12 +2529,16 @@ function save_phase1_suggestions(string $dir, array $data): bool
         return true;
     }
 
+    if (!ensure_artifacts_dir($dir)) {
+        return false;
+    }
+
     return file_put_contents($path, $md) !== false;
 }
 
 function phase1_regions_path(string $dir): string
 {
-    return $dir . '/phase1-regions.md';
+    return artifact_path($dir, 'phase1-regions.md');
 }
 
 /**
@@ -2681,7 +2724,398 @@ function save_phase1_regions(string $dir, array $data): bool
         return true;
     }
 
+    if (!ensure_artifacts_dir($dir)) {
+        return false;
+    }
+
     return file_put_contents($path, format_phase1_regions_md($normalized)) !== false;
+}
+
+function phase1_links_path(string $dir): string
+{
+    return artifact_path($dir, 'phase1-links.md');
+}
+
+/**
+ * @return array{file: string, start: int, end: int}|null
+ */
+function phase1_link_ref_parse(string $raw): ?array
+{
+    $raw = trim($raw);
+    if (preg_match('/^(.+):(\d+)-(\d+)$/u', $raw, $m) !== 1) {
+        return null;
+    }
+    $file = basename(str_replace('\\', '/', trim($m[1])));
+    $start = (int) $m[2];
+    $end = (int) $m[3];
+    if ($file === '' || $file === '.' || $file === '..' || $start < 1 || $end < $start) {
+        return null;
+    }
+
+    return ['file' => $file, 'start' => $start, 'end' => $end];
+}
+
+/**
+ * @param array{file: string, start: int, end: int} $ref
+ */
+function phase1_link_ref_format(array $ref): string
+{
+    return $ref['file'] . ':' . (int) $ref['start'] . '-' . (int) $ref['end'];
+}
+
+/**
+ * @param array{file: string, start: int, end: int} $a
+ * @param array{file: string, start: int, end: int} $b
+ */
+function phase1_link_ref_same(array $a, array $b): bool
+{
+    return $a['file'] === $b['file'] && (int) $a['start'] === (int) $b['start'] && (int) $a['end'] === (int) $b['end'];
+}
+
+function phase1_link_why(string $raw): string
+{
+    $raw = trim(preg_replace('/\s+/u', ' ', $raw) ?? '');
+    if (function_exists('mb_substr')) {
+        return mb_substr($raw, 0, 400);
+    }
+
+    return substr($raw, 0, 400);
+}
+
+/**
+ * @param mixed $data
+ * @return array{
+ *   connections: list<array{parent: array{file: string, start: int, end: int}, why: string, related: list<array{file: string, start: int, end: int, why: string}>}>,
+ *   merged: list<array{survivor: array{file: string, start: int, end: int}, part: array{file: string, start: int, end: int}, place: string}>
+ * }
+ */
+function normalize_phase1_links($data): array
+{
+    $connections = [];
+    $merged = [];
+    if (!is_array($data)) {
+        return ['connections' => [], 'merged' => []];
+    }
+
+    $seenChild = [];
+    foreach ($data['connections'] ?? [] as $row) {
+        if (!is_array($row)) {
+            continue;
+        }
+        $parent = phase1_link_ref_parse(phase1_link_ref_format_or_raw($row['parent'] ?? null));
+        if ($parent === null) {
+            continue;
+        }
+        $related = [];
+        $relatedRows = $row['related'] ?? [];
+        if (!is_array($relatedRows)) {
+            continue;
+        }
+        foreach ($relatedRows as $child) {
+            if (!is_array($child)) {
+                continue;
+            }
+            $ref = phase1_link_ref_parse(phase1_link_ref_format_or_raw($child));
+            if ($ref === null || phase1_link_ref_same($ref, $parent)) {
+                continue;
+            }
+            $key = phase1_link_ref_format($ref);
+            if (isset($seenChild[$key])) {
+                continue;
+            }
+            $seenChild[$key] = true;
+            $related[] = [
+                'file' => $ref['file'],
+                'start' => $ref['start'],
+                'end' => $ref['end'],
+                'why' => phase1_link_why((string) ($child['why'] ?? '')),
+            ];
+        }
+        if ($related === []) {
+            continue;
+        }
+        $parentKey = phase1_link_ref_format($parent);
+        if (isset($connections[$parentKey])) {
+            foreach ($related as $child) {
+                $connections[$parentKey]['related'][] = $child;
+            }
+            continue;
+        }
+        $connections[$parentKey] = [
+            'parent' => $parent,
+            'why' => phase1_link_why((string) ($row['why'] ?? '')),
+            'related' => $related,
+        ];
+    }
+
+    $seenPart = [];
+    foreach ($data['merged'] ?? [] as $row) {
+        if (!is_array($row)) {
+            continue;
+        }
+        $survivor = phase1_link_ref_parse(phase1_link_ref_format_or_raw($row['survivor'] ?? null));
+        $part = phase1_link_ref_parse(phase1_link_ref_format_or_raw($row['part'] ?? null));
+        if ($survivor === null || $part === null || phase1_link_ref_same($survivor, $part)) {
+            continue;
+        }
+        $place = (string) ($row['place'] ?? '');
+        if ($place !== 'top' && $place !== 'bottom') {
+            continue;
+        }
+        $partKey = phase1_link_ref_format($part);
+        if (isset($seenPart[$partKey])) {
+            continue;
+        }
+        $seenPart[$partKey] = true;
+        $merged[] = [
+            'survivor' => $survivor,
+            'part' => $part,
+            'place' => $place,
+        ];
+    }
+
+    return [
+        'connections' => array_values($connections),
+        'merged' => $merged,
+    ];
+}
+
+/**
+ * @param mixed $ref
+ */
+function phase1_link_ref_format_or_raw($ref): string
+{
+    if (is_string($ref)) {
+        return $ref;
+    }
+    if (!is_array($ref)) {
+        return '';
+    }
+    if (isset($ref['file'], $ref['start'], $ref['end'])) {
+        $file = basename(str_replace('\\', '/', trim((string) $ref['file'])));
+        return $file . ':' . (int) $ref['start'] . '-' . (int) $ref['end'];
+    }
+
+    return '';
+}
+
+function parse_phase1_links_md(string $raw): array
+{
+    $connections = [];
+    $merged = [];
+    $mode = '';
+    $current = null;
+    $related = null;
+    $merge = null;
+    $lines = preg_split('/\R/u', $raw) ?: [];
+    $flushRelated = static function () use (&$current, &$related): void {
+        if ($current === null || $related === null || !isset($related['file'])) {
+            $related = null;
+            return;
+        }
+        $current['related'][] = $related;
+        $related = null;
+    };
+    $flushConnection = static function () use (&$connections, &$current, &$related, $flushRelated): void {
+        $flushRelated();
+        if ($current !== null && ($current['related'] ?? []) !== []) {
+            $connections[] = $current;
+        }
+        $current = null;
+    };
+    $flushMerge = static function () use (&$merged, &$merge): void {
+        if ($merge !== null && isset($merge['survivor'], $merge['part'], $merge['place'])) {
+            $merged[] = $merge;
+        }
+        $merge = null;
+    };
+
+    foreach ($lines as $line) {
+        if (preg_match('/^## Connection\s*$/u', $line) === 1) {
+            $flushConnection();
+            $flushMerge();
+            $mode = 'connection';
+            $current = ['parent' => '', 'why' => '', 'related' => []];
+            continue;
+        }
+        if (preg_match('/^## Merged\s*$/u', $line) === 1) {
+            $flushConnection();
+            $flushMerge();
+            $mode = 'merged';
+            $merge = ['survivor' => '', 'part' => '', 'place' => ''];
+            continue;
+        }
+        if (preg_match('/^### Related\s*$/u', $line) === 1 && $mode === 'connection' && $current !== null) {
+            $flushRelated();
+            $related = ['file' => '', 'why' => ''];
+            continue;
+        }
+        if (preg_match('/^parent:\s*(.+)$/u', $line, $m) === 1 && $mode === 'connection' && $current !== null && $related === null) {
+            $current['parent'] = trim($m[1]);
+            continue;
+        }
+        if (preg_match('/^file:\s*(.+)$/u', $line, $m) === 1 && $related !== null) {
+            $related['file'] = trim($m[1]);
+            continue;
+        }
+        if (preg_match('/^why:\s*(.*)$/u', $line, $m) === 1) {
+            if ($related !== null) {
+                $related['why'] = trim($m[1]);
+            } elseif ($current !== null && $mode === 'connection') {
+                $current['why'] = trim($m[1]);
+            }
+            continue;
+        }
+        if ($mode === 'merged' && $merge !== null) {
+            if (preg_match('/^survivor:\s*(.+)$/u', $line, $m) === 1) {
+                $merge['survivor'] = trim($m[1]);
+                continue;
+            }
+            if (preg_match('/^part:\s*(.+)$/u', $line, $m) === 1) {
+                $merge['part'] = trim($m[1]);
+                continue;
+            }
+            if (preg_match('/^place:\s*(top|bottom)\s*$/u', $line, $m) === 1) {
+                $merge['place'] = $m[1];
+            }
+        }
+    }
+    $flushConnection();
+    $flushMerge();
+
+    $normalizedConnections = [];
+    foreach ($connections as $row) {
+        $parent = phase1_link_ref_parse((string) ($row['parent'] ?? ''));
+        if ($parent === null) {
+            continue;
+        }
+            $related = [];
+            foreach (is_array($row['related'] ?? null) ? $row['related'] : [] as $child) {
+                if (!is_array($child)) {
+                    continue;
+                }
+                $ref = phase1_link_ref_parse((string) ($child['file'] ?? ''));
+                if ($ref === null) {
+                    continue;
+                }
+                $related[] = [
+                    'file' => $ref['file'],
+                    'start' => $ref['start'],
+                    'end' => $ref['end'],
+                    'why' => (string) ($child['why'] ?? ''),
+                ];
+            }
+            $normalizedConnections[] = [
+                'parent' => $parent,
+                'why' => (string) ($row['why'] ?? ''),
+                'related' => $related,
+            ];
+    }
+    $normalizedMerged = [];
+    foreach ($merged as $row) {
+        $survivor = phase1_link_ref_parse((string) ($row['survivor'] ?? ''));
+        $part = phase1_link_ref_parse((string) ($row['part'] ?? ''));
+        if ($survivor === null || $part === null) {
+            continue;
+        }
+        $normalizedMerged[] = [
+            'survivor' => $survivor,
+            'part' => $part,
+            'place' => (string) ($row['place'] ?? ''),
+        ];
+    }
+
+    return normalize_phase1_links([
+        'connections' => $normalizedConnections,
+        'merged' => $normalizedMerged,
+    ]);
+}
+
+/**
+ * @param array{connections: list<array<string, mixed>>, merged: list<array<string, mixed>>} $data
+ */
+function format_phase1_links_md(array $data): string
+{
+    $data = normalize_phase1_links($data);
+    $parts = [
+        '# Phase 1 links',
+        '',
+        'Connections the skill found between notes. The parent is the note a related note may belong with. The app shows each related note in the Phase 1 preview carousel.',
+        '',
+        'A merge the user confirms is listed under Merged. Source files stay unchanged. The part’s lines go at the top or the bottom of the survivor when the notes are organized. Do not offer that pair as a connection again.',
+        '',
+    ];
+    foreach ($data['connections'] as $row) {
+        $parts[] = '## Connection';
+        $parts[] = '';
+        $parts[] = 'parent: ' . phase1_link_ref_format($row['parent']);
+        $parts[] = '';
+        if (($row['why'] ?? '') !== '') {
+            $parts[] = 'why: ' . $row['why'];
+            $parts[] = '';
+        }
+        foreach ($row['related'] as $child) {
+            $parts[] = '### Related';
+            $parts[] = '';
+            $parts[] = 'file: ' . phase1_link_ref_format($child);
+            $parts[] = '';
+            if (($child['why'] ?? '') !== '') {
+                $parts[] = 'why: ' . $child['why'];
+                $parts[] = '';
+            }
+        }
+    }
+    foreach ($data['merged'] as $row) {
+        $parts[] = '## Merged';
+        $parts[] = '';
+        $parts[] = 'survivor: ' . phase1_link_ref_format($row['survivor']);
+        $parts[] = '';
+        $parts[] = 'part: ' . phase1_link_ref_format($row['part']);
+        $parts[] = '';
+        $parts[] = 'place: ' . $row['place'];
+        $parts[] = '';
+    }
+
+    return rtrim(implode("\n", $parts)) . "\n";
+}
+
+/**
+ * @return array{connections: list<array<string, mixed>>, merged: list<array<string, mixed>>}
+ */
+function load_phase1_links(string $dir): array
+{
+    $path = phase1_links_path($dir);
+    if (!is_file($path)) {
+        return normalize_phase1_links(null);
+    }
+    $raw = file_get_contents($path);
+    if (!is_string($raw) || trim($raw) === '') {
+        return normalize_phase1_links(null);
+    }
+
+    return parse_phase1_links_md($raw);
+}
+
+/**
+ * @param array{connections?: mixed, merged?: mixed} $data
+ */
+function save_phase1_links(string $dir, array $data): bool
+{
+    $normalized = normalize_phase1_links($data);
+    $path = phase1_links_path($dir);
+    if ($normalized['connections'] === [] && $normalized['merged'] === []) {
+        if (is_file($path)) {
+            return unlink($path);
+        }
+
+        return true;
+    }
+
+    if (!ensure_artifacts_dir($dir)) {
+        return false;
+    }
+
+    return file_put_contents($path, format_phase1_links_md($normalized)) !== false;
 }
 
 /**
@@ -3417,3 +3851,5 @@ function delete_snapshot(string $id): array
     }
     return ['ok' => true];
 }
+
+require_once __DIR__ . '/phase1-files.php';

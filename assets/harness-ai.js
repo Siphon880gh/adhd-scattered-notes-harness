@@ -10,7 +10,8 @@
  *   data-ask         step 3 text; `backticks` render as code     data-title / data-label   panel title / button label
  *   data-mount       CSS selector: put the button in that toolbar instead of floating (data-mount-where=append|prepend)
  *   data-btn-class   classes for a mounted button (reuse the toolbar's own button class)
- *   data-position    br (default) or bl for the floating button   data-offset-bottom   extra CSS length above the bottom edge
+ *   data-position    br (default), bl, or bc (bottom center)   data-offset-bottom   extra CSS length above the bottom edge
+ *   data-hide-on-scroll  floating button hides on the first page scroll and stays hidden until reload
  *   data-theme       light (default) or dark                      data-accent   button colour
  *   data-parent      optional parent folder name, shown as a hint when the folder name is generic
  *   data-avoid       CSS selector(s) of fixed bottom bars; the floating button sits above whichever is showing */
@@ -55,6 +56,7 @@
   var css = [
     '.hai{--hai-bg:' + (dark ? '#22262c' : '#ffffff') + ';--hai-ink:' + (dark ? '#e8eaed' : '#111827') + ';--hai-muted:' + (dark ? '#9aa3ad' : '#4b5563') + ';--hai-line:' + (dark ? '#3a414b' : '#d1d5db') + ';--hai-soft:' + (dark ? '#2a2f36' : '#f3f4f6') + ';--hai-accent:' + accent + ';--hai-accent-ink:' + accentInk + ';font-family:inherit;}',
     '.hai-float{position:fixed;z-index:2147483000;display:flex;flex-direction:column;gap:8px;pointer-events:none;}',
+    '.hai-float.is-dismissed{display:none!important;}',
     '.hai-float>*{pointer-events:auto;}',
     '.hai-fab{display:inline-flex;align-items:center;gap:.45rem;min-height:44px;padding:.55rem 1rem;border:0;border-radius:999px;background:var(--hai-accent);color:var(--hai-accent-ink);font:inherit;font-size:.875rem;font-weight:600;line-height:1.1;box-shadow:0 6px 20px rgba(0,0,0,.25);cursor:pointer;}',
     '.hai-fab:hover{filter:brightness(1.1);}',
@@ -193,12 +195,31 @@
       btn.className = 'hai-fab';
       root = document.createElement('div');
       root.className = 'hai hai-float';
-      var left = cfg.position === 'bl';
-      root.style[left ? 'left' : 'right'] = '16px';
-      root.style.alignItems = left ? 'flex-start' : 'flex-end';
+      var pos = cfg.position === 'bl' || cfg.position === 'bc' ? cfg.position : 'br';
+      if (pos === 'bc') {
+        root.style.left = '50%';
+        root.style.right = 'auto';
+        root.style.transform = 'translateX(-50%)';
+        root.style.alignItems = 'center';
+      } else {
+        var left = pos === 'bl';
+        root.style[left ? 'left' : 'right'] = '16px';
+        root.style.alignItems = left ? 'flex-start' : 'flex-end';
+      }
       root.appendChild(panel);
       root.appendChild(btn);
       document.body.appendChild(root);
+      if ('hideOnScroll' in cfg) {
+        var dismissFloat = function () {
+          root.classList.add('is-dismissed');
+          window.removeEventListener('scroll', dismissFloat);
+        };
+        var armHideOnScroll = function () {
+          window.addEventListener('scroll', dismissFloat, { passive: true });
+        };
+        if (document.readyState === 'complete') armHideOnScroll();
+        else window.addEventListener('load', armHideOnScroll);
+      }
       var lift = function () {
         var extra = 0;
         if (cfg.avoid) {
@@ -212,6 +233,21 @@
       lift();
       window.addEventListener('resize', lift);
       setTimeout(lift, 800);
+      /* Sit above whatever data-avoid matches, including after those bars open, close, or shift. */
+      if (cfg.avoid && window.ResizeObserver) {
+        var ro = new ResizeObserver(lift);
+        var watchAvoid = function () {
+          Array.prototype.forEach.call(document.querySelectorAll(cfg.avoid), function (el) {
+            if (el._haiWatch) return;
+            el._haiWatch = true;
+            ro.observe(el);
+          });
+        };
+        watchAvoid();
+        if (window.MutationObserver) {
+          new MutationObserver(function () { watchAvoid(); lift(); }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+        }
+      }
     }
 
     var status = panel.querySelector('[data-hai-status]');
