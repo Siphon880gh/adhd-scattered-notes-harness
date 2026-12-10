@@ -1350,6 +1350,27 @@
 
   initFileCopy();
 
+  function initSectionInfoTips() {
+    document.addEventListener("click", function (e) {
+      var toggle = e.target.closest("[data-section-info-toggle]");
+      if (toggle) {
+        e.preventDefault();
+        var wrap = toggle.closest("[data-section-info]");
+        if (!wrap) return;
+        var willOpen = !wrap.classList.contains("is-open");
+        closeSectionInfoTips(willOpen ? wrap : null);
+        toggle.setAttribute("aria-expanded", willOpen ? "true" : "false");
+        wrap.classList.toggle("is-open", willOpen);
+        return;
+      }
+      if (!e.target.closest("[data-section-info]")) {
+        closeSectionInfoTips();
+      }
+    });
+  }
+
+  initSectionInfoTips();
+
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape") {
       if (isNoteModalOpen()) {
@@ -1357,6 +1378,11 @@
         return;
       }
       if (closeFileCopyMenu()) {
+        e.preventDefault();
+        return;
+      }
+      if (qs("[data-section-info].is-open")) {
+        closeSectionInfoTips();
         e.preventDefault();
         return;
       }
@@ -3956,17 +3982,6 @@
         return;
       }
 
-      var infoToggle = e.target.closest("[data-section-info-toggle]");
-      if (infoToggle) {
-        var infoWrap = infoToggle.closest("[data-section-info]");
-        if (!infoWrap) return;
-        var willOpen = !infoWrap.classList.contains("is-open");
-        closeSectionInfoTips(willOpen ? infoWrap : null);
-        infoToggle.setAttribute("aria-expanded", willOpen ? "true" : "false");
-        infoWrap.classList.toggle("is-open", willOpen);
-        return;
-      }
-
       var collapseBtn = e.target.closest("[data-collapse-toggle]");
       if (collapseBtn) {
         var collapseSection = collapseBtn.closest("[data-section-bucket]");
@@ -4367,9 +4382,6 @@
     document.addEventListener("click", function (e) {
       if (!e.target.closest("[data-move-wrap]")) {
         closeAllMoveMenus();
-      }
-      if (!e.target.closest("[data-section-info]")) {
-        closeSectionInfoTips();
       }
       if (!e.target.closest("[data-filter-menu-wrap]")) {
         closeAllFilterMenus();
