@@ -946,6 +946,48 @@ body.is-showing-shortcuts .app-header__menu > svg {
   opacity: 0.15;
 }
 
+.app-header__identity {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.app-header__identity-sep {
+  width: 1px;
+  height: 1.15rem;
+  background: var(--border);
+  flex-shrink: 0;
+}
+
+.app-header__about.section-block__info {
+  position: static;
+  flex-shrink: 0;
+}
+
+.app-header__about-tip {
+  left: 0;
+  z-index: 24;
+  width: min(22.5rem, calc(100vw - 2rem));
+  color: var(--ink);
+}
+
+.app-header__about-tip h2 {
+  margin: 0 0 0.4rem;
+  font-family: var(--sans);
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.3;
+  color: var(--ink);
+}
+
+.app-header__about-tip p {
+  margin: 0;
+  color: var(--ink-muted);
+}
+
 .app-header__brand {
   font-weight: 600;
   letter-spacing: 0.02em;
