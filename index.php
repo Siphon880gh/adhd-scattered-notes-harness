@@ -1408,7 +1408,26 @@ $isSnapshotView = $viewingSnapshot !== null;
 </head>
 <body class="<?= trim(($isSnapshotView ? 'is-snapshot-view' : '') . ($isPhasePreview ? ' is-phase-preview' : '')) ?>" data-input-folder="<?= e(note_image_root() !== '' ? $imageFolder : '') ?>"<?php if ($isPhasePreview): ?> data-phase-preview="1" data-live-phase="<?= (int) $livePhase ?>"<?php endif; ?>>
 <header class="app-header">
-    <a href="index.php" class="app-header__brand">Scattered Notes</a>
+    <div class="app-header__identity">
+        <a href="index.php" class="app-header__brand">Scattered Notes</a>
+        <span class="app-header__identity-sep" aria-hidden="true"></span>
+        <div class="app-header__about section-block__info" data-section-info>
+            <button
+                type="button"
+                class="section-block__info-btn"
+                data-section-info-toggle
+                aria-expanded="false"
+                aria-controls="app-about-tip"
+                aria-haspopup="dialog"
+                title="What Scattered Notes is for"
+                aria-label="What Scattered Notes is for"
+            ><span aria-hidden="true">i</span></button>
+            <div class="app-header__about-tip section-block__info-tip" id="app-about-tip" data-section-info-tip role="dialog" aria-labelledby="app-about-heading">
+                <h2 id="app-about-heading">Sort notes from Upnote, Evernote, and apps like them</h2>
+                <p>When ideas pop up on the go, dump the whole brain dump here. AI splits it into notes, tags, and categories so you can file the keepers back into the notebooks you actually live in.</p>
+            </div>
+        </div>
+    </div>
     <div class="app-header__meta">
         <?php if ($isSnapshotView): ?>
             snapshot · <?= e((string) $viewingSnapshot['name']) ?>
