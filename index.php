@@ -1406,7 +1406,7 @@ $isSnapshotView = $viewingSnapshot !== null;
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="<?= e(asset_url('assets/app.css')) ?>">
 </head>
-<body class="<?= trim(($isSnapshotView ? 'is-snapshot-view' : '') . ($isPhasePreview ? ' is-phase-preview' : '')) ?>" data-input-folder="<?= e(note_image_root() !== '' ? $imageFolder : '') ?>"<?php if ($isPhasePreview): ?> data-phase-preview="1" data-live-phase="<?= (int) $livePhase ?>"<?php endif; ?>>
+<body class="<?= trim(($isSnapshotView ? 'is-snapshot-view' : '') . ($isPhasePreview ? ' is-phase-preview' : '') . ($showEmpty ? '' : ' has-review-timer')) ?>" data-input-folder="<?= e(note_image_root() !== '' ? $imageFolder : '') ?>"<?php if ($isPhasePreview): ?> data-phase-preview="1" data-live-phase="<?= (int) $livePhase ?>"<?php endif; ?>>
 <header class="app-header">
     <div class="app-header__identity">
         <a href="index.php" class="app-header__brand">Scattered Notes</a>
@@ -1454,6 +1454,10 @@ $isSnapshotView = $viewingSnapshot !== null;
                         <p class="undo-menu__empty" data-undo-menu-empty>No undos this session.</p>
                         <ol class="undo-menu__list" data-undo-menu-list></ol>
                     </div>
+                    <button type="button" class="undo-menu__date" role="switch" aria-checked="false" data-undo-show-date>
+                        <span>Show date</span>
+                        <span class="switch" aria-hidden="true"></span>
+                    </button>
                     <button type="button" class="undo-menu__more" data-undo-more>Undo More</button>
                 </div>
                 <div class="undo-modal" data-undo-modal hidden>
@@ -1586,6 +1590,27 @@ $isSnapshotView = $viewingSnapshot !== null;
         <?php endif; ?>
         </div>
         </div>
+        <div class="app-header__time" data-time-menu>
+            <button type="button"
+                    class="app-header__btn app-header__btn--menu"
+                    data-time-toggle
+                    aria-expanded="false"
+                    aria-haspopup="true"
+                    aria-controls="time-zone-panel"
+                    title="Time zone for dates and times">
+                <span data-time-toggle-label>Time</span>
+                <svg class="app-header__chevron" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <div class="app-header__time-panel" id="time-zone-panel" data-time-panel hidden>
+                <div class="app-header__time-head">Time zone</div>
+                <p class="app-header__time-now" data-time-now></p>
+                <label class="app-header__time-field">
+                    Zone
+                    <select data-time-zone aria-label="Time zone"></select>
+                </label>
+                <p class="app-header__time-note">Undo dates and times use this zone. This device’s zone is used until you choose one. If no zone can be read, Pacific Time is used. The choice stays in this browser.</p>
+            </div>
+        </div>
         <?php if (!$showEmpty && ($phase === 2 || $phase === 3)): ?>
             <button type="button"
                     class="app-header__menu"
@@ -1650,7 +1675,7 @@ $isSnapshotView = $viewingSnapshot !== null;
             Chaotic, on-the-fly jotting from a fast ADHD brain is the point. It does not matter if notes on the same subject are split across different files, if each line is a different idea, or if a document is broken up with empty lines. Dividers are fine — dashes (<code>--</code>, <code>---</code>), <code>&lt;hr&gt;</code>, a line of asterisks, or two blank lines in a row. One blank line is just a paragraph break. The skill decides whether each divider starts a new idea or is only a section of the same article. You can paste an entire article into a note full of other random thoughts; mark it off with a divider, and the skill will keep the article together when its internal rules are just sections.
         </p>
         <p>
-            Shorthands and symbols are welcome. When something is unclear, AI asks you to clarify, then builds a dictionary of your shorthands so it can understand your notes the way you write them.
+            Shorthands and symbols are welcome. When something is unclear, AI asks you to clarify. Say whether that meaning is for this project only or for all future projects.
         </p>
         <p>
         This app is an artifact container for the Cursor / Claude Code skill. Make your changes at Cursor / Claude Code's AI, then this container will show your notes and its suggestions in an easy to review interface.
@@ -1780,6 +1805,7 @@ $isSnapshotView = $viewingSnapshot !== null;
             </li>
             <li>
                 For <?= phase_glance('flagged shorthand') ?>: explain it in Cursor / Claude Code, <em>or</em> add an in-app <strong>Suggest</strong> note.
+                In that note, say whether the meaning is <strong>for this project only</strong> or <strong>for all future projects</strong>.
                 One Suggest for a shorthand covers every other flag of that same shorthand (they share the same comment).
             </li>
             <li>
@@ -1834,7 +1860,7 @@ $isSnapshotView = $viewingSnapshot !== null;
                         >!</button>
                         <div class="file-nav__col-tip" id="file-nav-tip-attention" data-section-info-tip role="tooltip">
                             <strong>Needs attention</strong>
-                            Shorthands the AI flagged, and blocked URLs that still need a paste. Suggest on a shorthand, comment on that line, or save a paste, and it leaves this count.
+                            Shorthands the AI flagged, and blocked URLs that still need a paste. When you define a shorthand, say whether it is for this project only or for all future projects. Suggest on a shorthand, comment on that line, or save a paste, and it leaves this count.
                         </div>
                     </div>
                     <div class="file-nav__col-help file-nav__col-help--added" data-section-info role="columnheader">
@@ -2226,12 +2252,12 @@ $isSnapshotView = $viewingSnapshot !== null;
                                         <span class="mark-chip-wrap<?= $hasShSuggestion ? ' has-phase1-suggestion' : '' ?>" data-phase1-shorthand-wrap="<?= e($tokenKey) ?>">
                                             <span class="mark-chip"><?= e($label) ?></span>
                                             <div class="phase1-suggest" data-phase1-suggest data-phase1-suggest-kind="shorthand" data-phase1-suggest-key="<?= e($tokenKey) ?>">
-                                                <button type="button" class="phase1-suggest__toggle" data-phase1-suggest-toggle aria-expanded="false" title="Suggestion for this shorthand (shared across all flags of this type)" aria-label="Suggestion for shorthand <?= e($tokenKey) ?>">
+                                                <button type="button" class="phase1-suggest__toggle" data-phase1-suggest-toggle aria-expanded="false" title="Define this shorthand. Say if it is for this project only or for all future projects." aria-label="Define shorthand <?= e($tokenKey) ?>">
                                                     <svg class="suggest-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 18-5v12L3 13v-2z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>
                                                     <span>Suggest</span>
                                                 </button>
                                                 <div class="phase1-suggest__panel" data-phase1-suggest-panel hidden>
-                                                    <label class="phase1-suggest__caption" for="<?= e($fieldId) ?>">One note covers every <code><?= e($tokenKey) ?></code> flag. Say process the suggestions in chat to apply it.</label>
+                                                    <label class="phase1-suggest__caption" for="<?= e($fieldId) ?>">Say what <code><?= e($tokenKey) ?></code> means, and whether that is for this project only or for all future projects. One note covers every flag of this shorthand. Then say process the suggestions in chat.</label>
                                                     <textarea
                                                         class="phase1-suggest__input"
                                                         id="<?= e($fieldId) ?>"
@@ -2240,7 +2266,7 @@ $isSnapshotView = $viewingSnapshot !== null;
                                                         data-phase1-suggest-key="<?= e($tokenKey) ?>"
                                                         rows="3"
                                                         maxlength="4000"
-                                                        placeholder="e.g. wtf means write the function"
+                                                        placeholder="e.g. wtf means write the function — this project only, or — all future projects"
                                                     ><?= e($shSuggestion) ?></textarea>
                                                 </div>
                                             </div>
@@ -2401,7 +2427,8 @@ $isSnapshotView = $viewingSnapshot !== null;
     <aside class="banner banner--snapshot">
         <h2>Snapshot — <?= e((string) $viewingSnapshot['name']) ?></h2>
         <p>
-            Saved Phase 3 view. Filter + Copy and Notebook work here — including dragging notebooks between folders
+            Saved Phase 3 view. Filter + Copy, Notebook, and Kanban work here — including dragging notebooks between folders
+            and moving tasks across Todo, WIP, Done, and Done Archived
             (same as live Phase 3). Regroup edits save into this snapshot file only; your live session stays at
             <?php if ($liveFolder === ''): ?>
                 no folder selected
@@ -2422,17 +2449,19 @@ $isSnapshotView = $viewingSnapshot !== null;
         <div class="banner__phase">
             <?php render_phase_carousel((int) $livePhase, (int) $phase, $isPhasePreview); ?>
         </div>
-        <?php phase_guide_open(['filter by tag', 'copy', 'notebook']); ?>
+        <?php phase_guide_open(['filter by tag', 'copy', 'notebook', 'kanban']); ?>
         <p>
             <?= phase_glance('Filter by tag') ?> and <?= phase_glance('copy') ?> the finished notes into your own app.
             Suggest and green-check are off.
-            Use <strong>Panels</strong> to filter and Copy, or switch to <?= phase_glance('Notebook') ?> for an UpNote-style sidebar of filter groups → notebooks.
+            Use <strong>Panels</strong> to filter and Copy, switch to <?= phase_glance('Notebook') ?> for an UpNote-style sidebar of filter groups → notebooks, or switch to <?= phase_glance('Kanban') ?> for tasks.
+            On the board, mark a task <strong>Do now</strong>, <strong>Do later</strong>, or <strong>Revisit task</strong>, and move it across <strong>Todo</strong>, <strong>WIP</strong>, <strong>Done</strong>, and <strong>Done Archived</strong>. Filter the board by that status.
             You can still tweak tags, move items, rearrange, and <strong>Delete</strong> an idea. Use the hamburger for original notes with per-line accounting. To bring a deleted idea back, open Phase 1 and choose <strong>Restore</strong>.
             <strong>Save snapshot as</strong> stores this Phase 3 under <code>snapshots/</code> so you can reopen it anytime without changing your live phase.
         </p>
         <ul>
             <li>Filter + Copy (Panels) or open a notebook and Copy compiled notes — paste into your own notes app.</li>
-            <li>Tag, move, and delete edits still save. Return to chat only to refine tags if needed. Open Phase 1 and choose <strong>Restore</strong> to bring a deleted idea back.</li>
+            <li>Kanban is another mode. It shows tasks. Filter by Todo, WIP, Done, or Done Archived. Drag a card to change its status.</li>
+            <li>Tag, move, and delete edits still save. Do now, Do later, Revisit, and the Kanban column save too. Return to chat only to refine tags if needed. Open Phase 1 and choose <strong>Restore</strong> to bring a deleted idea back.</li>
         </ul>
         <?php phase_guide_close(); ?>
     </aside>
@@ -2525,6 +2554,13 @@ $isSnapshotView = $viewingSnapshot !== null;
                                 role="tab"
                                 aria-selected="false">
                             Notebook
+                        </button>
+                        <button type="button"
+                                class="view-mode__btn"
+                                data-view-mode-btn="kanban"
+                                role="tab"
+                                aria-selected="false">
+                            Kanban
                         </button>
                     </div>
                 </div>
@@ -2839,6 +2875,27 @@ $isSnapshotView = $viewingSnapshot !== null;
                         </div>
                     </div>
                 </div>
+                <div class="kanban" data-kanban-view hidden>
+                    <div class="kanban__filters">
+                        <div class="kanban__filter" role="group" aria-label="Filter by task status">
+                            <span class="kind-filter__label">Status</span>
+                            <button type="button" class="kind-filter__chip is-active" data-kanban-status="" data-kanban-label="All" aria-pressed="true">All</button>
+                            <button type="button" class="kind-filter__chip" data-kanban-status="todo" data-kanban-label="Todo" aria-pressed="false">Todo</button>
+                            <button type="button" class="kind-filter__chip" data-kanban-status="wip" data-kanban-label="WIP" aria-pressed="false">WIP</button>
+                            <button type="button" class="kind-filter__chip" data-kanban-status="done" data-kanban-label="Done" aria-pressed="false">Done</button>
+                            <button type="button" class="kind-filter__chip" data-kanban-status="archived" data-kanban-label="Done Archived" aria-pressed="false">Done Archived</button>
+                        </div>
+                        <div class="kanban__filter" role="group" aria-label="Filter by when to do the task">
+                            <span class="kind-filter__label">When</span>
+                            <button type="button" class="kind-filter__chip is-active" data-kanban-when="" aria-pressed="true">All</button>
+                            <button type="button" class="kind-filter__chip" data-kanban-when="now" aria-pressed="false">Do now</button>
+                            <button type="button" class="kind-filter__chip" data-kanban-when="later" aria-pressed="false">Do later</button>
+                            <button type="button" class="kind-filter__chip" data-kanban-when="revisit" aria-pressed="false">Revisit task</button>
+                        </div>
+                    </div>
+                    <p class="kanban__hint">Tasks only. Drag a card between columns, or set Status on the card. Do now, Do later, and Revisit task stay on the card.</p>
+                    <div class="kanban__board" data-kanban-board></div>
+                </div>
             <?php endif; ?>
         <?php endif; ?>
     </main>
@@ -3057,8 +3114,14 @@ $isSnapshotView = $viewingSnapshot !== null;
     </div>
 </div>
 
+<?php if (!$showEmpty): ?>
+<div class="review-timer" data-review-timer role="timer" aria-label="Idle time since the last flag, suggestion, comment, rearrange, merge, or split. Scrolling does not reset this.">
+    <span class="review-timer__label">Idle</span>
+    <time class="review-timer__clock" data-review-timer-clock>0:00</time>
+</div>
+<?php endif; ?>
 <script src="assets/harness-ai.js" defer data-app-id="app/adhd/scattered-notes" data-role="primary" data-input="your scattered notes (text, screenshots, photos) in `inputs/&lt;project&gt;/`" data-folder="<?= e(basename(__DIR__)) ?>" data-app="Scattered Notes" data-theme="dark" data-accent="#6eb5ff"
-        data-position="bc" data-hide-on-scroll data-avoid="[data-source-dock], [data-source-taskbar]"
+        data-position="bc" data-hide-on-scroll data-avoid="[data-review-timer], [data-source-dock], [data-source-taskbar]"
         data-ask="<?= e('Put your notes in `inputs/<project>/` (or pick one under Projects) and ask it to run the scattered-notes skill (`.agents/skills/scattered-notes/`). It writes each phase\'s files in artifacts/ inside that inputs folder; reload this page to review, then tell it which phase to run next.') ?>"></script>
 <script src="<?= e(asset_url('assets/app.js')) ?>"></script>
 </body>
