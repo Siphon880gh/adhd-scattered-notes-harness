@@ -17,13 +17,15 @@ The newer version is packed with more ways to organize your scattered ideas: col
 
 ## Why this exists for ADHD
 
-If you have ADHD, notes rarely land in one place. You jot something in a `.txt` file, sketch an idea in a `.md` note, save a half-formed thought in another file—and weeks later you have a folder of fragments with no clear through-line.
+If you have ADHD, notes rarely land in one place. A thought shows up in the shower, on a walk, or in the middle of the day. You write it down because it will not still be there later. You jot something in a `.txt` file, sketch an idea in a `.md` note, save a half-formed thought in another file—and weeks later you have a folder of fragments with no clear through-line.
 
-This harness is for that chaotic, on-the-fly jotting of a fast ADHD brain: dump first, then let AI sort it into something usable—**actionable** tasks or **referable** knowledge.
+A lot of those thoughts never arrive with a short title. In Evernote or UpNote they sit as unnamed notes, or as “New Note,” or as a title that is only `…`. That is a normal capture. In UpNote, name the note with whatever is fastest. `…` is enough. Leave out a keyboard mash such as `asdfg`, because later you cannot tell those apart. The body is the thought. The real title can wait, and so can the sorting.
+
+This harness is for that on-the-fly jotting: document the note now, organize it in a later pass. The AI reads each note and gives it a heading and a category, so a note with no title is still identifiable. You then check that work. Confirm the categories that are right, and place any note the AI could not categorize. When that pass is done, open the app and read them there. They are sorted into **tasks** and **reference** (longer writeups can sit aside as articles). Tasks are what you act on, and they are the set that belongs on a project-management Kanban. Reference is what you keep so you can look it up.
 
 It does not matter if notes on the same subject are split across different files, if each line is a different idea, or if a whole document is broken up with empty lines. Dividers are fine: dashes (`--`, `---`, `------`), `<hr>`, a line of asterisks, or two blank lines in a row. One blank line is paragraph space. The app draws each divider as a candidate note, and the skill decides whether it starts a new idea or is only a section of the same article. You can paste an entire article next to other thoughts and mark it off with a divider; internal rules in that article stay part of it when they are sections, not new ideas. If a region is still wrong, redraw it in Phase 1 (Split, or Merge up / Merge down). Delete removes an idea from every phase; the original file stays, and Restore in Phase 1 brings it back. That correction is saved and the skill follows it.
 
-Shorthands and symbols are welcome too. When something is unclear, AI asks you to clarify, then builds a dictionary of your shorthands (`shorthands.md`) so it can read your notes the way you write them.
+Shorthands and symbols are welcome too. When something is unclear, AI asks you to clarify. Say whether that meaning is for this project only or for all future projects. All-future meanings go in `shorthands.md`. A this-project meaning stays in that project's `artifacts/shorthands.md`.
 
 See also: [README-Tips-How your scattered notes should be.md](README-Tips-How%20your%20scattered%20notes%20should%20be.md)
 
@@ -71,7 +73,7 @@ The skill writes one markdown note per HTML file under `inputs/{name}/` and copi
 ## Input layout
 
 ```
-shorthands.md          # app-wide glossary (skill-maintained)
+shorthands.md          # meanings for all future projects (skill-maintained)
 app.config.json
 inputs/
   whatname/
@@ -84,6 +86,7 @@ inputs/
       phase1-suggestions.md    # optional: shorthand, enrichment, whole-idea, and per-line Suggest notes. Say "process the suggestions" in chat to rewrite them during Phase 1
       phase1-regions.md        # optional: your Split / Merge corrections to note boundaries
       phase1-links.md          # related notes, plus merges confirmed in the preview
+      shorthands.md            # optional: meanings for this project only
       phase2.json              # organized notes + blame map + tags (Phase 2/3)
       phase2-suggestions.md    # optional: your Suggest notes. Say "process the suggestions" in chat to rewrite them during Phase 2
       undo-journal.json        # Undo More history
@@ -108,9 +111,9 @@ inputs/
 
 ### Phase 1 — review marks, links, and boundaries
 
-The skill reads the app-wide `shorthands.md` (project root) first, then marks unclear symbols and shorthand. YouTube links get a green “added” descriptor (title / what the video is about) inferred from the video’s title, description, and comments—no watching required.
+The skill reads root `shorthands.md` (all future projects) and this project's `artifacts/shorthands.md` when that file exists, then marks unclear symbols and shorthand. YouTube links get a green “added” descriptor (title / what the video is about) inferred from the video’s title, description, and comments—no watching required.
 
-Review marks in `index.php`. Explain shorthand in the agent chat, or write a Suggest note and say **process the suggestions**. The skill rewrites what you suggested and stays in Phase 1: shorthand goes into root `shorthands.md`, and a wording change shows as a green **new** line above the original. Reload the app to see updates. A note that only says how to group an idea waits for Phase 2.
+Review marks in `index.php`. Explain shorthand in the agent chat, or write a Suggest note and say **process the suggestions**. In that note, say whether the meaning is for this project only or for all future projects. The skill rewrites what you suggested and stays in Phase 1. A meaning for all future projects goes into root `shorthands.md`. A meaning for this project only goes into that project's `artifacts/shorthands.md`. A wording change shows as a green **new** line above the original. Reload the app to see updates. A note that only says how to group an idea waits for Phase 2.
 
 The same screen numbers each distinct note and shows the whole file on a map at the right. A divider (`---`, `<hr>`, `***`, or two blank lines) starts a candidate note; the skill decides whether that is a new idea or a section of the same article. A file with no divider is split on single blank lines. Neighboring notes never share a color.
 
@@ -144,7 +147,7 @@ Phase 2 already tags every card by area and writes a `filterLayout` that groups 
 
 When Phase 2 looks good, the skill applies any pending `artifacts/phase2-suggestions.md` notes, re-reads `artifacts/phase2.json` (including browser edits), keeps the tags you already set, and only fills an item that is still untagged. User-added tags are preserved and merged.
 
-Refresh the app: **Suggest** and green-check are off. Filter by tag and **Copy** cards (or whole panels) into your permanent notes app. Tag/move tweaks still save; return to chat only if you need tag refinements.
+Refresh the app: **Suggest** and green-check are off. Filter by tag and **Copy** cards (or whole panels) into your permanent notes app. **Kanban** is another mode for tasks: mark each one Do now, Do later, or Revisit task, and move it across Todo, WIP, Done, and Done Archived. Filter the board by that status. Tag, move, when, and status tweaks still save; return to chat only if you need tag refinements.
 
 ## Skill handoff
 

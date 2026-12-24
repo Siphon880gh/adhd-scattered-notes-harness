@@ -949,7 +949,65 @@ function normalize_organized_item(array $item, string $bucket): array
         ];
     }
 
+    $isTask = organized_item_is_task($bucket, $title);
+    $when = normalize_task_when($item['when'] ?? '');
+    $hadStatus = array_key_exists('status', $item) && trim((string) $item['status']) !== '';
+    if ($isTask || $when !== '' || $hadStatus) {
+        $normalized['when'] = $when;
+        $normalized['status'] = normalize_task_status($item['status'] ?? 'todo');
+    }
+
     return $normalized;
+}
+
+/**
+ * Scattered items are tasks. A card titled "Task: …" stays a task after a move.
+ */
+function organized_item_is_task(string $bucket, string $title): bool
+{
+    if ($bucket === 'tasks') {
+        return true;
+    }
+
+    return str_starts_with(ltrim($title), 'Task: ');
+}
+
+/**
+ * Do now / Do later / Revisit. Empty when the task has no timing yet.
+ */
+function normalize_task_when($value): string
+{
+    $when = strtolower(trim((string) $value));
+    if ($when === 'now' || $when === 'do now') {
+        return 'now';
+    }
+    if ($when === 'later' || $when === 'do later') {
+        return 'later';
+    }
+    if ($when === 'revisit' || $when === 'revisit task') {
+        return 'revisit';
+    }
+
+    return '';
+}
+
+/**
+ * Kanban column. Missing or unknown values are Todo.
+ */
+function normalize_task_status($value): string
+{
+    $status = strtolower(trim((string) $value));
+    if ($status === 'wip' || $status === 'in progress' || $status === 'doing') {
+        return 'wip';
+    }
+    if ($status === 'done') {
+        return 'done';
+    }
+    if ($status === 'archived' || $status === 'done archived' || $status === 'done-archived') {
+        return 'archived';
+    }
+
+    return 'todo';
 }
 
 /**
