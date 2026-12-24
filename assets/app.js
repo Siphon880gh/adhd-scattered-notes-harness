@@ -44,6 +44,277 @@
     else button.textContent = label;
   }
 
+  var PACIFIC_ZONE = "America/Los_Angeles";
+  var TIME_ZONE_KEY = "scattered-notes:time-zone";
+  var UNDO_DATE_KEY = "scattered-notes:undo-show-date";
+  var REVIEW_ACTIVITY_KEY = "scattered-notes:review-activity-at";
+  var reviewActivityAt = 0;
+  var reviewActivityStoredAt = 0;
+
+  function isValidTimeZone(zone) {
+    if (!zone || typeof zone !== "string") return false;
+    try {
+      Intl.DateTimeFormat("en-US", { timeZone: zone }).format(0);
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function deviceTimeZone() {
+    try {
+      var zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (isValidTimeZone(zone)) return zone;
+    } catch (err) {}
+    return "";
+  }
+
+  function savedTimeZone() {
+    try {
+      var zone = localStorage.getItem(TIME_ZONE_KEY) || "";
+      if (isValidTimeZone(zone)) return zone;
+    } catch (err) {}
+    return "";
+  }
+
+  function activeTimeZone() {
+    return savedTimeZone() || deviceTimeZone() || PACIFIC_ZONE;
+  }
+
+  function undoShowsDate() {
+    try {
+      return localStorage.getItem(UNDO_DATE_KEY) === "1";
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function setUndoShowsDate(on) {
+    try {
+      localStorage.setItem(UNDO_DATE_KEY, on ? "1" : "0");
+    } catch (err) {}
+  }
+
+  function setSavedTimeZone(zone) {
+    try {
+      if (zone && isValidTimeZone(zone)) localStorage.setItem(TIME_ZONE_KEY, zone);
+      else localStorage.removeItem(TIME_ZONE_KEY);
+    } catch (err) {}
+    document.dispatchEvent(new CustomEvent("scattered-notes-time"));
+  }
+
+  function pad2(value) {
+    var text = String(value == null ? "" : value);
+    if (text === "24") text = "00";
+    return text.length >= 2 ? text : ("0" + text).slice(-2);
+  }
+
+  function wallParts(at) {
+    var when = new Date(at);
+    if (!at || isNaN(when.getTime())) return null;
+    var parts = {};
+    try {
+      new Intl.DateTimeFormat("en-US", {
+        timeZone: activeTimeZone(),
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hourCycle: "h23",
+      }).formatToParts(when).forEach(function (part) {
+        if (part.type !== "literal") parts[part.type] = part.value;
+      });
+    } catch (err) {
+      return null;
+    }
+    if (!parts.hour || !parts.minute) return null;
+    return parts;
+  }
+
+  function formatWallTime(at, withDate, withSeconds) {
+    var parts = wallParts(at);
+    if (!parts) return "";
+    var clock = pad2(parts.hour) + ":" + pad2(parts.minute);
+    if (withSeconds) clock += ":" + pad2(parts.second || "0");
+    if (!withDate) return clock;
+    return parts.year + "-" + pad2(parts.month) + "-" + pad2(parts.day) + " " + clock;
+  }
+
+  function formatElapsed(ms) {
+    var total = Math.max(0, Math.floor(ms / 1000));
+    var seconds = total % 60;
+    var minutes = Math.floor(total / 60) % 60;
+    var hours = Math.floor(total / 3600);
+    if (hours > 0) return hours + ":" + pad2(minutes) + ":" + pad2(seconds);
+    return minutes + ":" + pad2(seconds);
+  }
+
+  function readReviewActivityAt() {
+    try {
+      var n = parseInt(localStorage.getItem(REVIEW_ACTIVITY_KEY) || "", 10);
+      if (isFinite(n) && n > 0) return Math.min(n, Date.now());
+    } catch (err) {}
+    return 0;
+  }
+
+  function writeReviewActivityAt(force) {
+    if (!reviewActivityAt) return;
+    if (!force && reviewActivityAt - reviewActivityStoredAt < 400) return;
+    reviewActivityStoredAt = reviewActivityAt;
+    try {
+      localStorage.setItem(REVIEW_ACTIVITY_KEY, String(reviewActivityAt));
+    } catch (err) {}
+  }
+
+  function paintReviewTimer() {
+    var clock = qs("[data-review-timer-clock]");
+    var timerRoot = qs("[data-review-timer]");
+    if (!clock || !timerRoot) return;
+    var elapsed = Math.max(0, Date.now() - reviewActivityAt);
+    clock.textContent = formatElapsed(elapsed);
+    clock.dateTime = "PT" + Math.floor(elapsed / 1000) + "S";
+    timerRoot.classList.toggle("is-waiting", elapsed >= 180000);
+  }
+
+  function markReviewActivity() {
+    reviewActivityAt = Date.now();
+    paintReviewTimer();
+    writeReviewActivityAt(false);
+  }
+
+  function initReviewTimer() {
+    if (!qs("[data-review-timer]")) return;
+    reviewActivityAt = readReviewActivityAt() || Date.now();
+    writeReviewActivityAt(true);
+    paintReviewTimer();
+    setInterval(paintReviewTimer, 1000);
+    window.addEventListener("pagehide", function () {
+      writeReviewActivityAt(true);
+    });
+  }
+
+  function zoneCity(zone) {
+    var parts = String(zone || "").split("/");
+    return (parts[parts.length - 1] || "Time").replace(/_/g, " ");
+  }
+
+  function knownTimeZones() {
+    var zones = [];
+    try {
+      if (typeof Intl.supportedValuesOf === "function") {
+        zones = Intl.supportedValuesOf("timeZone").slice();
+      }
+    } catch (err) {}
+    if (!zones.length) {
+      zones = [
+        "America/Los_Angeles",
+        "America/Denver",
+        "America/Chicago",
+        "America/New_York",
+        "America/Phoenix",
+        "America/Anchorage",
+        "Pacific/Honolulu",
+        "UTC",
+        "Europe/London",
+        "Europe/Paris",
+        "Asia/Tokyo",
+        "Australia/Sydney",
+      ];
+    }
+    var device = deviceTimeZone();
+    if (device && zones.indexOf(device) < 0) zones.push(device);
+    if (zones.indexOf(PACIFIC_ZONE) < 0) zones.push(PACIFIC_ZONE);
+    zones.sort();
+    return zones;
+  }
+
+  function initTimeSettings() {
+    var menu = qs("[data-time-menu]");
+    var toggle = qs("[data-time-toggle]");
+    var panel = qs("[data-time-panel]");
+    var select = qs("[data-time-zone]");
+    var nowEl = qs("[data-time-now]");
+    var label = qs("[data-time-toggle-label]");
+    if (!menu || !toggle || !panel || !select) return;
+
+    function setTimeOpen(open) {
+      panel.hidden = !open;
+      toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+
+    function paintTimeClock() {
+      var saved = savedTimeZone();
+      if (label) label.textContent = saved ? zoneCity(saved) : "Time";
+      toggle.title = "Time zone: " + activeTimeZone().replace(/_/g, " ");
+      if (nowEl) nowEl.textContent = formatWallTime(Date.now(), true, true);
+    }
+
+    function ensureZoneOption(zone) {
+      if (!zone) return;
+      for (var i = 0; i < select.options.length; i++) {
+        if (select.options[i].value === zone) return;
+      }
+      var option = document.createElement("option");
+      option.value = zone;
+      option.textContent = zone.replace(/_/g, " ");
+      select.appendChild(option);
+    }
+
+    var device = deviceTimeZone();
+    var deviceOption = document.createElement("option");
+    deviceOption.value = "";
+    deviceOption.textContent = device
+      ? "This device (" + device.replace(/_/g, " ") + ")"
+      : "This device (Pacific Time)";
+    select.appendChild(deviceOption);
+
+    var pacific = document.createElement("option");
+    pacific.value = PACIFIC_ZONE;
+    pacific.textContent = "Pacific Time";
+    select.appendChild(pacific);
+
+    knownTimeZones().forEach(function (zone) {
+      if (zone === PACIFIC_ZONE) return;
+      var option = document.createElement("option");
+      option.value = zone;
+      option.textContent = zone.replace(/_/g, " ");
+      select.appendChild(option);
+    });
+    ensureZoneOption(savedTimeZone());
+    select.value = savedTimeZone() || "";
+    paintTimeClock();
+    setInterval(paintTimeClock, 1000);
+
+    toggle.addEventListener("click", function (e) {
+      e.stopPropagation();
+      var willOpen = panel.hidden;
+      if (willOpen) closeHeaderDisclosures(panel);
+      setTimeOpen(willOpen);
+      if (willOpen) paintTimeClock();
+    });
+
+    select.addEventListener("change", function () {
+      setSavedTimeZone(select.value || "");
+      paintTimeClock();
+    });
+
+    document.addEventListener("click", function (e) {
+      if (e.target.closest("[data-time-menu]")) return;
+      setTimeOpen(false);
+    });
+
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") setTimeOpen(false);
+    });
+
+    document.addEventListener("scattered-notes-time", paintTimeClock);
+  }
+
+  initReviewTimer();
+  initTimeSettings();
+
   var PHASE_GUIDE_KEY = "scattered-notes:phase-guide";
 
   function bindPhaseGuide() {
@@ -134,6 +405,7 @@
         if (nextStatus === "original") delete map[file];
         else map[file] = nextStatus;
         writeFileStatusMap(map);
+        markReviewActivity();
       });
     });
   }
@@ -437,6 +709,7 @@
       ["[data-undo-menu]", "[data-undo-menu-toggle]"],
       ["[data-projects-panel]", "[data-projects-toggle]"],
       ["[data-snapshots-panel]", "[data-snapshots-toggle]"],
+      ["[data-time-panel]", "[data-time-toggle]"],
     ].forEach(function (pair) {
       var panel = qs(pair[0]);
       var toggle = qs(pair[1]);
@@ -1753,6 +2026,10 @@
     } else {
       next.body = body || why;
     }
+    if (itemIsBoardTask(next, bucket) || taskWhen(item) || (item && item.status)) {
+      next.when = taskWhen(item);
+      next.status = taskStatus(item);
+    }
     return next;
   }
 
@@ -1776,6 +2053,7 @@
       }
     }
     scheduleSave();
+    markReviewActivity();
   }
 
   function saveOrganized(allowPreview) {
@@ -1883,6 +2161,7 @@
     var card = qs('[data-org-id="' + id.replace(/"/g, "") + '"]', phase2Root);
     syncItemSuggestionUi(card, trimmed);
     scheduleSuggestionsSave();
+    markReviewActivity();
   }
 
   function setPanelSuggestion(panel, text) {
@@ -1895,6 +2174,7 @@
     );
     syncPanelSuggestionUi(section, trimmed);
     scheduleSuggestionsSave();
+    markReviewActivity();
   }
 
   function closeAllSuggestPanels(except) {
@@ -1934,6 +2214,7 @@
   // --- Phase 3 Notebook mode ---
   var notebookView = qs("[data-notebook-view]", phase2Root);
   var panelsView = qs("[data-panels-view]", phase2Root);
+  var kanbanView = qs("[data-kanban-view]", phase2Root);
   var notebookFoldersEl = qs("[data-notebook-folders]", phase2Root);
   var notebookEmptyEl = qs("[data-notebook-empty]", phase2Root);
   var notebookWorkspaceEl = qs("[data-notebook-workspace]", phase2Root);
@@ -2566,13 +2847,282 @@
     }
   }
 
+  var kanbanStatusFilter = "";
+  var kanbanWhenFilter = "";
+  var kanbanDragId = "";
+  var KANBAN_STATUSES = [
+    { id: "todo", label: "Todo" },
+    { id: "wip", label: "WIP" },
+    { id: "done", label: "Done" },
+    { id: "archived", label: "Done Archived" },
+  ];
+  var KANBAN_WHENS = [
+    { id: "now", label: "Do now" },
+    { id: "later", label: "Do later" },
+    { id: "revisit", label: "Revisit task" },
+  ];
+
+  function taskWhen(item) {
+    var when = String((item && item.when) || "").toLowerCase();
+    if (when === "now" || when === "later" || when === "revisit") return when;
+    return "";
+  }
+
+  function taskStatus(item) {
+    var status = String((item && item.status) || "").toLowerCase();
+    if (status === "wip" || status === "done" || status === "archived") return status;
+    return "todo";
+  }
+
+  function itemIsBoardTask(item, bucket) {
+    if (bucket === "tasks") return true;
+    return isTaskTitle(item && item.title);
+  }
+
+  function collectBoardTasks() {
+    var rows = [];
+    if (!organizedState) return rows;
+    BUCKET_KEYS.forEach(function (bucket) {
+      (organizedState[bucket] || []).forEach(function (item) {
+        if (!item || itemSourcesFullyDeleted(item)) return;
+        if (!itemIsBoardTask(item, bucket)) return;
+        rows.push({ bucket: bucket, item: item });
+      });
+    });
+    return rows;
+  }
+
+  function taskLead(item) {
+    var body = String((item && (item.body || item.why)) || "");
+    var para = body.split(/\n{2,}/)[0] || "";
+    para = para.replace(/\s+/g, " ").trim();
+    if (para.length > 160) para = para.slice(0, 159).replace(/\s+$/, "") + "…";
+    return para;
+  }
+
+  function setTaskBoardFields(id, patch) {
+    var loc = findItemLocation(id);
+    if (!loc) return;
+    if (Object.prototype.hasOwnProperty.call(patch, "when")) {
+      loc.item.when = taskWhen({ when: patch.when });
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, "status")) {
+      loc.item.status = taskStatus({ status: patch.status });
+    }
+    organizedState[loc.bucket][loc.index] = loc.item;
+    scheduleSave();
+    markReviewActivity();
+    renderKanban(patch && patch.focus ? id : "");
+  }
+
+  function syncKanbanFilterUi(rows) {
+    if (!kanbanView) return;
+    var byStatus = { todo: 0, wip: 0, done: 0, archived: 0 };
+    rows.forEach(function (row) {
+      if (kanbanWhenFilter && taskWhen(row.item) !== kanbanWhenFilter) return;
+      byStatus[taskStatus(row.item)] += 1;
+    });
+    qsa("[data-kanban-status]", kanbanView).forEach(function (btn) {
+      var value = btn.getAttribute("data-kanban-status") || "";
+      var on = value === kanbanStatusFilter;
+      btn.classList.toggle("is-active", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+      var label = btn.getAttribute("data-kanban-label") || "All";
+      var count = value === ""
+        ? byStatus.todo + byStatus.wip + byStatus.done + byStatus.archived
+        : byStatus[value] || 0;
+      btn.textContent = label + " " + count;
+    });
+    qsa("[data-kanban-when]", kanbanView).forEach(function (btn) {
+      var value = btn.getAttribute("data-kanban-when") || "";
+      var on = value === kanbanWhenFilter;
+      btn.classList.toggle("is-active", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  }
+
+  function renderKanban(focusId) {
+    if (!kanbanView || viewMode !== "kanban") return;
+    var board = qs("[data-kanban-board]", kanbanView);
+    if (!board) return;
+    var scroll = board.scrollLeft;
+    var rows = collectBoardTasks();
+    syncKanbanFilterUi(rows);
+    var visible = kanbanStatusFilter
+      ? KANBAN_STATUSES.filter(function (col) { return col.id === kanbanStatusFilter; })
+      : KANBAN_STATUSES.slice();
+    board.innerHTML = "";
+    board.classList.toggle("is-single", visible.length === 1);
+    var shown = 0;
+    visible.forEach(function (col) {
+      var cards = rows.filter(function (row) {
+        if (taskStatus(row.item) !== col.id) return false;
+        if (kanbanWhenFilter && taskWhen(row.item) !== kanbanWhenFilter) return false;
+        return true;
+      });
+      shown += cards.length;
+      board.appendChild(renderKanbanColumn(col, cards));
+    });
+    if (shown === 0) {
+      board.innerHTML = "";
+      board.classList.remove("is-single");
+      var empty = document.createElement("p");
+      empty.className = "kanban__empty";
+      empty.textContent = rows.length === 0
+        ? "No tasks yet. Tasks are the notes in Scattered."
+        : "No tasks match this filter.";
+      board.appendChild(empty);
+    }
+    board.scrollLeft = scroll;
+    if (focusId) {
+      var card = qs(
+        '[data-kanban-card][data-org-id="' + String(focusId).replace(/"/g, "") + '"]',
+        kanbanView
+      );
+      var select = card ? qs("[data-kanban-status-set]", card) : null;
+      if (select) select.focus();
+    }
+  }
+
+  function renderKanbanColumn(col, cards) {
+    var section = document.createElement("section");
+    section.className = "kanban__col kanban__col--" + col.id;
+    section.setAttribute("data-kanban-column", col.id);
+    var head = document.createElement("header");
+    head.className = "kanban__col-head";
+    var title = document.createElement("h2");
+    title.textContent = col.label;
+    var count = document.createElement("span");
+    count.className = "kanban__col-count";
+    count.textContent = String(cards.length);
+    head.appendChild(title);
+    head.appendChild(count);
+    section.appendChild(head);
+    var list = document.createElement("div");
+    list.className = "kanban__cards";
+    list.setAttribute("data-kanban-cards", col.id);
+    if (!cards.length) {
+      var none = document.createElement("p");
+      none.className = "kanban__none";
+      none.textContent = "Nothing here";
+      list.appendChild(none);
+    }
+    cards.forEach(function (row) {
+      list.appendChild(renderKanbanCard(row.item));
+    });
+    section.appendChild(list);
+    return section;
+  }
+
+  function renderKanbanCard(item) {
+    var id = String(item.id || "");
+    var card = document.createElement("article");
+    card.className = "kanban-card";
+    card.draggable = true;
+    card.setAttribute("data-kanban-card", "");
+    card.setAttribute("data-org-id", id);
+    var when = taskWhen(item);
+    var status = taskStatus(item);
+    if (when) card.setAttribute("data-when", when);
+    card.setAttribute("data-status", status);
+
+    var top = document.createElement("div");
+    top.className = "kanban-card__top";
+    var heading = document.createElement("h3");
+    heading.textContent = String(item.title || id || "Untitled");
+    top.appendChild(heading);
+    var copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "kanban-card__icon";
+    copy.setAttribute("data-kanban-copy", "");
+    copy.title = "Copy full note text";
+    copy.setAttribute("aria-label", "Copy full note text");
+    var copyLabel = document.createElement("span");
+    copyLabel.textContent = "Copy";
+    copy.appendChild(copyLabel);
+    top.appendChild(copy);
+    var del = document.createElement("button");
+    del.type = "button";
+    del.className = "kanban-card__icon kanban-card__icon--delete";
+    del.setAttribute("data-delete-item", "");
+    del.title = "Delete this idea";
+    del.setAttribute("aria-label", "Delete this idea");
+    del.textContent = "Delete";
+    top.appendChild(del);
+    card.appendChild(top);
+
+    var lead = taskLead(item);
+    if (lead) {
+      var leadEl = document.createElement("p");
+      leadEl.className = "kanban-card__lead";
+      leadEl.textContent = lead;
+      card.appendChild(leadEl);
+    }
+
+    var tags = normalizeTagList(item.tags);
+    if (tags.length) {
+      var tagRow = document.createElement("div");
+      tagRow.className = "kanban-card__tags";
+      tags.forEach(function (tag) {
+        var chip = document.createElement("span");
+        chip.className = "kanban-card__tag";
+        chip.textContent = tag;
+        tagRow.appendChild(chip);
+      });
+      card.appendChild(tagRow);
+    }
+
+    var whenRow = document.createElement("div");
+    whenRow.className = "kanban-card__when";
+    whenRow.setAttribute("role", "group");
+    whenRow.setAttribute("aria-label", "When to do this task");
+    KANBAN_WHENS.forEach(function (choice) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "kanban-card__when-btn";
+      btn.setAttribute("data-kanban-when-set", choice.id);
+      var on = when === choice.id;
+      btn.classList.toggle("is-active", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+      btn.textContent = choice.label;
+      whenRow.appendChild(btn);
+    });
+    card.appendChild(whenRow);
+
+    var statusLabel = document.createElement("label");
+    statusLabel.className = "kanban-card__status";
+    var statusName = document.createElement("span");
+    statusName.textContent = "Status";
+    var select = document.createElement("select");
+    select.setAttribute("data-kanban-status-set", "");
+    select.setAttribute("aria-label", "Task status");
+    KANBAN_STATUSES.forEach(function (col) {
+      var option = document.createElement("option");
+      option.value = col.id;
+      option.textContent = col.label;
+      if (col.id === status) option.selected = true;
+      select.appendChild(option);
+    });
+    statusLabel.appendChild(statusName);
+    statusLabel.appendChild(select);
+    card.appendChild(statusLabel);
+    return card;
+  }
+
+  function refreshKanban() {
+    if (viewMode === "kanban") renderKanban();
+  }
+
   function setViewMode(mode) {
-    if (!reviewLocked || !notebookView || !panelsView) return;
-    viewMode = mode === "notebook" ? "notebook" : "panels";
+    if (!reviewLocked || !notebookView || !panelsView || !kanbanView) return;
+    viewMode = mode === "notebook" || mode === "kanban" ? mode : "panels";
     var isNotebook = viewMode === "notebook";
+    var isKanban = viewMode === "kanban";
     phase2Root.classList.toggle("is-notebook-mode", isNotebook);
-    panelsView.hidden = isNotebook;
+    phase2Root.classList.toggle("is-kanban-mode", isKanban);
+    panelsView.hidden = isNotebook || isKanban;
     notebookView.hidden = !isNotebook;
+    kanbanView.hidden = !isKanban;
 
     qsa("[data-view-mode-btn]", phase2Root).forEach(function (btn) {
       var on = btn.getAttribute("data-view-mode-btn") === viewMode;
@@ -2588,6 +3138,12 @@
       if (activeNotebookTag) {
         openNotebook(activeNotebookTag, activeNotebookFolderLabel);
       }
+    } else if (isKanban) {
+      qsa("[data-section-bucket].is-rearranging", phase2Root).forEach(function (section) {
+        finishRearrange(section, null);
+      });
+      setNotebookRearrangeMode(false);
+      renderKanban();
     } else {
       setNotebookRearrangeMode(false);
       applyFilter();
@@ -3429,6 +3985,7 @@
       }
       card.hidden = !(tagOk && cardMatchesKind(card));
     });
+    refreshKanban();
   }
 
   function syncBucketCounts() {
@@ -3598,6 +4155,8 @@
       moveCardDom(card, toBucket);
     }
     scheduleSave();
+    markReviewActivity();
+    refreshKanban();
   }
 
   function setItemTags(id, tags) {
@@ -4104,7 +4663,109 @@
       }
     });
 
+    if (kanbanView) {
+      kanbanView.addEventListener("click", function (e) {
+        var statusBtn = e.target.closest("[data-kanban-status][data-kanban-label]");
+        if (statusBtn) {
+          kanbanStatusFilter = statusBtn.getAttribute("data-kanban-status") || "";
+          renderKanban();
+          return;
+        }
+        var whenFilterBtn = e.target.closest("[data-kanban-when]");
+        if (whenFilterBtn && !whenFilterBtn.hasAttribute("data-kanban-when-set")) {
+          kanbanWhenFilter = whenFilterBtn.getAttribute("data-kanban-when") || "";
+          renderKanban();
+          return;
+        }
+        var whenSet = e.target.closest("[data-kanban-when-set]");
+        if (whenSet) {
+          var whenCard = whenSet.closest("[data-kanban-card]");
+          if (!whenCard) return;
+          var whenId = whenCard.getAttribute("data-org-id") || "";
+          var nextWhen = whenSet.getAttribute("data-kanban-when-set") || "";
+          var whenLoc = findItemLocation(whenId);
+          if (whenLoc && taskWhen(whenLoc.item) === nextWhen) nextWhen = "";
+          setTaskBoardFields(whenId, { when: nextWhen });
+          return;
+        }
+        var kanbanCopy = e.target.closest("[data-kanban-copy]");
+        if (!kanbanCopy) return;
+        var copyCard = kanbanCopy.closest("[data-kanban-card]");
+        if (!copyCard) return;
+        var copyLoc = findItemLocation(copyCard.getAttribute("data-org-id") || "");
+        if (!copyLoc) return;
+        copyNote(
+          String(copyLoc.item.title || ""),
+          String(copyLoc.item.body || copyLoc.item.why || "")
+        ).then(function () {
+          flashCopyButton(kanbanCopy);
+        }).catch(function () {
+          // clipboard unavailable
+        });
+      });
+
+      kanbanView.addEventListener("change", function (e) {
+        var select = e.target.closest("[data-kanban-status-set]");
+        if (!select) return;
+        var card = select.closest("[data-kanban-card]");
+        if (!card) return;
+        setTaskBoardFields(card.getAttribute("data-org-id") || "", {
+          status: select.value,
+          focus: true,
+        });
+      });
+
+      kanbanView.addEventListener("dragstart", function (e) {
+        var card = e.target.closest("[data-kanban-card]");
+        if (!card) return;
+        if (e.target.closest("button, select, a")) {
+          e.preventDefault();
+          return;
+        }
+        kanbanDragId = card.getAttribute("data-org-id") || "";
+        card.classList.add("is-dragging");
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData("text/plain", kanbanDragId);
+        }
+      });
+
+      kanbanView.addEventListener("dragover", function (e) {
+        if (!kanbanDragId) return;
+        var col = e.target.closest("[data-kanban-column]");
+        if (!col) return;
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+        qsa("[data-kanban-column]", kanbanView).forEach(function (el) {
+          el.classList.toggle("is-drop", el === col);
+        });
+      });
+
+      kanbanView.addEventListener("drop", function (e) {
+        var col = e.target.closest("[data-kanban-column]");
+        var id = kanbanDragId;
+        kanbanDragId = "";
+        qsa("[data-kanban-column]", kanbanView).forEach(function (el) {
+          el.classList.remove("is-drop");
+        });
+        if (!col || !id) return;
+        e.preventDefault();
+        var status = col.getAttribute("data-kanban-column") || "todo";
+        var loc = findItemLocation(id);
+        if (!loc || taskStatus(loc.item) === status) return;
+        setTaskBoardFields(id, { status: status });
+      });
+
+      kanbanView.addEventListener("dragend", function () {
+        kanbanDragId = "";
+        qsa(".kanban-card.is-dragging, [data-kanban-column].is-drop", kanbanView).forEach(function (el) {
+          el.classList.remove("is-dragging", "is-drop");
+        });
+      });
+    }
+
     phase2Root.addEventListener("dragstart", function (e) {
+      if (e.target.closest("[data-kanban-card]")) return;
       if (e.target.closest("[data-filter-menu-wrap]")) {
         e.preventDefault();
         return;
@@ -4251,6 +4912,7 @@
           afterNote.classList.add("is-drop-target");
         }
         notebookDrag.didReorder = true;
+        markReviewActivity();
         return;
       }
 
@@ -4271,6 +4933,7 @@
         after.classList.add("is-drop-target");
       }
       dragState.didReorder = true;
+      markReviewActivity();
     });
 
     phase2Root.addEventListener("drop", function (e) {
@@ -5158,6 +5821,7 @@
     });
 
     root.addEventListener("input", function (e) {
+      if (e.target.closest("[data-url-note], [data-url-paste]")) markReviewActivity();
       var input = e.target.closest("[data-phase1-suggest-input]");
       if (!input || !root.contains(input)) return;
       var kind = input.getAttribute("data-phase1-suggest-kind") || "";
@@ -5264,14 +5928,7 @@
       }
 
       function undoWhen(at) {
-        var when = new Date(at);
-        if (!at || isNaN(when.getTime())) return "";
-        return when.toLocaleString(undefined, {
-          month: "short",
-          day: "numeric",
-          hour: "numeric",
-          minute: "2-digit",
-        });
+        return formatWallTime(at, true, true);
       }
 
       function stampEntry(entry) {
@@ -5539,6 +6196,10 @@
       }
 
       function renderUndoMenu() {
+        var showDate = undoShowsDate();
+        if (undoMenu) undoMenu.classList.toggle("undo-menu--dated", showDate);
+        var dateToggle = qs("[data-undo-show-date]", bar);
+        if (dateToggle) dateToggle.setAttribute("aria-checked", showDate ? "true" : "false");
         if (!undoMenuList) return;
         undoMenuList.innerHTML = "";
         var items = sessionUndoItems();
@@ -5547,8 +6208,20 @@
           var item = document.createElement("li");
           var button = document.createElement("button");
           button.type = "button";
-          button.className = "app-header__history-step";
-          button.textContent = entry.label;
+          button.className = "app-header__history-step undo-menu__step";
+          var name = document.createElement("span");
+          name.className = "undo-menu__label";
+          name.textContent = entry.label;
+          button.appendChild(name);
+          var when = formatWallTime(entry.at, showDate, false);
+          if (when) {
+            var time = document.createElement("time");
+            time.className = "undo-menu__when";
+            time.dateTime = new Date(entry.at).toISOString();
+            time.textContent = when;
+            time.title = formatWallTime(entry.at, true, true);
+            button.appendChild(time);
+          }
           button.addEventListener("click", function () {
             closeUndoMenu();
             goToEntry(entry);
@@ -5732,6 +6405,7 @@
 
       phase1History.noteSuggest = function (label) {
         if (applying) return;
+        markReviewActivity();
         if (!burst) burst = { label: label, regions: readRegions(), deleted: phase1SessionDeleteList(), timer: 0 };
         burst.label = label;
         clearTimeout(burst.timer);
@@ -5740,6 +6414,7 @@
       };
 
       phase1History.push = function (label) {
+        markReviewActivity();
         flushBurst();
         pushSnapshot(label || "Edit notes");
       };
@@ -5783,6 +6458,20 @@
           }, 1400);
         });
       };
+
+      var undoDateToggle = qs("[data-undo-show-date]", bar);
+      if (undoDateToggle) {
+        undoDateToggle.addEventListener("click", function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          setUndoShowsDate(undoDateToggle.getAttribute("aria-checked") !== "true");
+          renderUndoMenu();
+        });
+      }
+      document.addEventListener("scattered-notes-time", function () {
+        renderUndoMenu();
+        if (undoModal && !undoModal.hidden) renderUndoModal();
+      });
 
       if (undoMenuToggle && undoMenu) {
         undoMenuToggle.addEventListener("click", function (e) {
@@ -8022,6 +8711,7 @@
     var busy = false;
     function commit(body) {
       if (busy) return;
+      if (body && /^(merge|split|reorder|move|extract)$/.test(body.op || "")) markReviewActivity();
       busy = true;
       setStatus("Saving…", false);
       var save = phase1History.save();
@@ -8474,6 +9164,7 @@
       if (after) list.insertBefore(moving, target.nextSibling);
       else list.insertBefore(moving, target);
       saveFileOrderFromDom();
+      markReviewActivity();
     }
 
     function ensureReorderBar() {
