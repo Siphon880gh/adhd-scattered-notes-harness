@@ -6,6 +6,10 @@ Following these habits increases the chance AI understands your scattered notes.
 
 This harness is for chaotic, on-the-fly jotting from a fast ADHD brain: dump first, then let AI sort it into something usable—**actionable** tasks or **referable** knowledge.
 
+A thought shows up in the shower or while you are going through the day. Write it down, because it might be forgotten. A lot of those thoughts do not have a succinct title, so Evernote and UpNote fill up with unnamed notes. That is expected. In UpNote, name the note with whatever is fastest. `…` is fine. Leave out a keyboard mash such as `asdfg`. You can skip a real title. Organizing is a later pass.
+
+Document the notes on the fly. The AI gives each one a heading and a category, so a note with no title is still identifiable. You then double-check those categories, and you categorize any note the AI could not place. When that pass is done, the app is where you view the notes. They are sorted into tasks and reference. Tasks are what you act on, and they are the set that belongs on a project-management Kanban. Reference is what you look up later.
+
 ## Boundaries are flexible
 
 It does not matter if:
@@ -40,4 +44,14 @@ In the app, a photo stays a comfortable size and keeps its shape. Click it to op
 
 ## Shorthands and symbols
 
-Shorthands and symbols are welcome. When something is unclear, AI asks you to clarify, then builds a dictionary of your shorthands (`shorthands.md`) so it can read your notes the way you write them.
+Shorthands and symbols are welcome. When something is unclear, AI asks you to clarify. Say whether that meaning is for this project only or for all future projects, so it can be stored in the right dictionary.
+
+## What you can ask
+
+You can start a new project and add a short name onto the date folder. Say:
+
+> Let's start a new scattered project. Append the folder name --rn-reconciliation.
+
+The folder is still named from today's date, with that suffix on the end: `scattered-11-16-26--rn-reconciliation`. Swap in whatever suffix names this batch.
+
+You can also hand over photos without writing the note files yourself. Upload them in groups, and say that each group is one note. The pictures you send together stay in a single note file. The next group is the next note.
