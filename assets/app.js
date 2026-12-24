@@ -8150,6 +8150,11 @@
     root.addEventListener("dblclick", function (e) {
       var nameEl = e.target.closest(".file-nav__name");
       if (!nameEl || !root.contains(nameEl)) return;
+      if (mergePickSource) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       startRename(nameEl.closest("[data-file-nav]"));
@@ -8272,6 +8277,10 @@
       }
       var row = e.target.closest("[data-file-nav]");
       if (!row || !root.contains(row) || e.target.closest("[data-file-rename], [data-file-status]")) return;
+      if (mergePickSource) {
+        e.preventDefault();
+        return;
+      }
       drag = { kind: fileOrderMode ? "file-order" : "file", file: row.getAttribute("data-file-nav") || "" };
       if (!drag.file) return;
       e.dataTransfer.setData("text/plain", drag.file);
@@ -8393,6 +8402,7 @@
     });
 
     var fileMenuFile = "";
+    var mergePickSource = "";
 
     function fileOrderKey() {
       return "scattered-notes:file-order:" + (document.body.getAttribute("data-input-folder") || "");
@@ -8507,12 +8517,8 @@
     fileMenu.setAttribute("role", "menu");
     fileMenu.hidden = true;
     var mergeBranch = menuItem("Merge into another file", uiIcon("merge"));
-    mergeBranch.setAttribute("data-file-menu-branch", "merge");
-    mergeBranch.setAttribute("aria-expanded", "false");
-    var mergeList = document.createElement("div");
-    mergeList.className = "file-menu__sub";
-    mergeList.setAttribute("data-file-menu-sub", "merge");
-    mergeList.hidden = true;
+    mergeBranch.setAttribute("data-file-menu-merge", "");
+    mergeBranch.title = "Then click the target file in the sidebar";
     var rearrangeFile = menuItem("Rearrange", uiIcon("reorder"));
     rearrangeFile.setAttribute("data-file-menu-rearrange", "");
     rearrangeFile.title = "Drag files into a new order";
@@ -8523,7 +8529,6 @@
     deleteFile.setAttribute("data-file-menu-delete", "");
     fileMenu.appendChild(renameFile);
     fileMenu.appendChild(mergeBranch);
-    fileMenu.appendChild(mergeList);
     fileMenu.appendChild(rearrangeFile);
     fileMenu.appendChild(deleteFile);
     document.body.appendChild(fileMenu);
@@ -8531,8 +8536,6 @@
     function closeFileMenu() {
       fileMenu.hidden = true;
       fileMenuFile = "";
-      mergeList.hidden = true;
-      mergeBranch.setAttribute("aria-expanded", "false");
     }
 
     function placeFileMenu(x, y) {
@@ -8548,56 +8551,112 @@
       fileMenu.style.top = top + "px";
     }
 
-    function fillMergeTargets(name) {
-      mergeList.innerHTML = "";
-      var others = [];
-      qsa("[data-file-nav]").forEach(function (row) {
+    // Merge target picking: after "Merge into another file", the user clicks the
+    // target in the left sidebar instead of choosing it from a menu list.
+    function sidebarFileNames() {
+      var names = [];
+      qsa("[data-file-nav]", root).forEach(function (row) {
         var file = row.getAttribute("data-file-nav") || "";
-        if (file && file !== name) others.push(file);
+        if (file) names.push(file);
       });
-      mergeBranch.disabled = others.length === 0;
-      others.forEach(function (file) {
-        var button = menuItem(file, uiIcon("file"));
-        button.title = file;
-        button.addEventListener("click", function () {
-          var from = fileMenuFile;
-          closeFileMenu();
-          askUserConfirm({
-            title: "Merge into this file?",
-            message: "Notes from " + from + " will be added to the end of " + file + ".",
-            confirmLabel: "Merge",
-            danger: false,
-          }).then(function (ok) {
-            if (ok) commit({ op: "merge", file: from, into: file });
-          });
-        });
-        mergeList.appendChild(button);
+      return names;
+    }
+
+    function ensureMergePickBar() {
+      var bar = qs("[data-file-merge-bar]", root);
+      if (bar) return bar;
+      var list = qs("[data-file-nav-scroll]", root);
+      if (!list || !list.parentNode) return null;
+      bar = document.createElement("div");
+      bar.className = "file-nav__merge-pick";
+      bar.setAttribute("data-file-merge-bar", "");
+      bar.setAttribute("role", "status");
+      bar.hidden = true;
+      var text = document.createElement("span");
+      text.setAttribute("data-file-merge-text", "");
+      var cancel = document.createElement("button");
+      cancel.type = "button";
+      cancel.setAttribute("data-file-merge-cancel", "");
+      cancel.textContent = "Cancel";
+      cancel.title = "Stop merging (Esc)";
+      bar.appendChild(text);
+      bar.appendChild(cancel);
+      list.parentNode.insertBefore(bar, list);
+      return bar;
+    }
+
+    function setMergePickMode(source) {
+      source = source || "";
+      if (source && sidebarFileNames().filter(function (n) { return n !== source; }).length === 0) source = "";
+      if (source && fileOrderMode) setFileOrderMode(false);
+      mergePickSource = source;
+      var nav = qs(".file-nav", root);
+      if (nav) nav.classList.toggle("is-merge-picking", !!mergePickSource);
+      var bar = ensureMergePickBar();
+      if (bar) {
+        bar.hidden = !mergePickSource;
+        var text = qs("[data-file-merge-text]", bar);
+        if (text) {
+          text.textContent = "";
+          if (mergePickSource) {
+            var strong = document.createElement("strong");
+            strong.textContent = mergePickSource;
+            text.appendChild(document.createTextNode("Merging "));
+            text.appendChild(strong);
+            text.appendChild(document.createTextNode(" into\u2026 Click a file below."));
+          }
+        }
+      }
+      qsa("[data-file-nav]", root).forEach(function (row) {
+        var file = row.getAttribute("data-file-nav") || "";
+        var isSource = !!mergePickSource && file === mergePickSource;
+        var isTarget = !!mergePickSource && !!file && file !== mergePickSource;
+        row.classList.toggle("is-merge-source", isSource);
+        row.classList.toggle("is-merge-target", isTarget);
+        if (isSource) {
+          row.setAttribute("aria-disabled", "true");
+          row.title = "This is the file being merged. Pick a different file.";
+        } else if (isTarget) {
+          row.removeAttribute("aria-disabled");
+          row.title = "Merge " + mergePickSource + " into " + file;
+        } else {
+          row.removeAttribute("aria-disabled");
+          row.removeAttribute("title");
+        }
+      });
+      if (mergePickSource) {
+        if (bar) bar.scrollIntoView({ block: "nearest" });
+        var cancel = bar ? qs("[data-file-merge-cancel]", bar) : null;
+        if (cancel) cancel.focus({ preventScroll: true });
+      }
+    }
+
+    function askMergeFiles(from, into) {
+      askUserConfirm({
+        title: "Merge into this file?",
+        message: "Notes from " + from + " will be added to the end of " + into + ".",
+        confirmLabel: "Merge",
+        danger: false,
+      }).then(function (ok) {
+        if (ok) commit({ op: "merge", file: from, into: into });
       });
     }
 
     function openFileMenu(name, x, y) {
       fileMenuFile = name;
-      mergeList.hidden = true;
-      mergeBranch.setAttribute("aria-expanded", "false");
-      fillMergeTargets(name);
+      mergeBranch.disabled = sidebarFileNames().filter(function (n) { return n !== name; }).length === 0;
       rearrangeFile.disabled = fileListItems().length < 2;
       placeFileMenu(x, y);
     }
 
-    function toggleFileSub(which) {
-      if (which !== "merge" || mergeBranch.disabled) return;
-      var openMerge = mergeList.hidden;
-      mergeList.hidden = !openMerge;
-      mergeBranch.setAttribute("aria-expanded", openMerge ? "true" : "false");
-      placeFileMenu(parseFloat(fileMenu.style.left) || 0, parseFloat(fileMenu.style.top) || 0);
-    }
-
     fileMenu.addEventListener("click", function (e) {
       e.stopPropagation();
-      var branch = e.target.closest("[data-file-menu-branch]");
+      var branch = e.target.closest("[data-file-menu-merge]");
       if (branch && fileMenu.contains(branch)) {
         if (branch.disabled) return;
-        toggleFileSub(branch.getAttribute("data-file-menu-branch"));
+        var mergeFrom = fileMenuFile;
+        closeFileMenu();
+        setMergePickMode(mergeFrom);
         return;
       }
       var rearrange = e.target.closest("[data-file-menu-rearrange]");
@@ -8639,6 +8698,7 @@
       var row = e.target.closest("[data-file-nav]");
       if (!row || !root.contains(row) || e.target.closest("[data-file-rename]")) return;
       e.preventDefault();
+      if (mergePickSource) setMergePickMode("");
       openFileMenu(row.getAttribute("data-file-nav") || "", e.clientX, e.clientY);
     });
 
@@ -8648,10 +8708,36 @@
       closeFileMenu();
     });
 
+    // Capture phase, so a click outside the sidebar still cancels even if
+    // something under the pointer stops the click from bubbling.
+    document.addEventListener("click", function (e) {
+      if (!mergePickSource) return;
+      var pickNav = qs(".file-nav", root);
+      if (!pickNav || !pickNav.contains(e.target)) setMergePickMode("");
+    }, true);
+
     root.addEventListener("click", function (e) {
       if (e.target.closest("[data-file-reorder-done]")) {
         e.preventDefault();
         setFileOrderMode(false);
+        return;
+      }
+      if (e.target.closest("[data-file-merge-cancel]")) {
+        e.preventDefault();
+        setMergePickMode("");
+        return;
+      }
+      if (mergePickSource) {
+        var pickRow = e.target.closest("[data-file-nav]");
+        if (pickRow && root.contains(pickRow)) {
+          e.preventDefault();
+          e.stopPropagation();
+          var pickInto = pickRow.getAttribute("data-file-nav") || "";
+          if (!pickInto || pickInto === mergePickSource) return;
+          var pickFrom = mergePickSource;
+          setMergePickMode("");
+          askMergeFiles(pickFrom, pickInto);
+        }
         return;
       }
       if (!fileOrderMode) return;
@@ -8663,6 +8749,11 @@
 
     document.addEventListener("keydown", function (e) {
       if (e.key !== "Escape") return;
+      if (mergePickSource) {
+        setMergePickMode("");
+        e.preventDefault();
+        return;
+      }
       if (fileOrderMode) {
         setFileOrderMode(false);
         e.preventDefault();
